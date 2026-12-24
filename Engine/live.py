@@ -1,8 +1,11 @@
 """Live silent dictation. stdin is a sequence of big endian UInt32-prefixed JPEGs.
-0 ends a phrase, 1 clears the session.
-4 finishes synchronously, 5 queues a full-phrase finish.
+0 ends a phrase, 1 clears the session, 2 sets the movement threshold (UInt32 millionths).
+3 resets for an assessment with alternative readings, 4 finishes synchronously,
+5 queues a full-phrase finish.
 6 formats a caption or completed dictation (UInt32 byte count and UTF-8 JSON),
 7 releases the optional punctuation model, 8 warms it after re-enabling.
+9 resets for one supervised take, 10 sets or clears VSR gains. Both use a
+length-prefixed JSON value. Only a training take supplies a prompt.
 The high length bit indicates a UInt64 PTS in microseconds precedes the JPEG.
 Each line on stdout is a JSON event. All video and inference buffers stay in RAM.
 """
@@ -26,8 +29,8 @@ from fast_beam import decode
 from flare.small_decoder import detokenise
 from flface import FaceTracker
 from flanchors import anchors
-from flcrops import _transform
-from punctuation import PunctuationWorker
+from flcrops import _transform, aligned_mouth
+from punctuation import ENGLISH, PunctuationWorker
 
 cv2.setNumThreads(2)
 clock = time.monotonic
@@ -42,7 +45,7 @@ def emit(event, **fields):
 def report_error(stage):
     # A model's exception message may contain the input or decoded words.
     # Only send a fixed operation name and the exception class to stderr.
-    print(f"Speechless {stage}: {type(sys.exception()).__name__}", file=sys.stderr, flush=True)
+    print(f"FaleMenos {stage}: {type(sys.exception()).__name__}", file=sys.stderr, flush=True)
 
 
 def launch(fn):
@@ -61,18 +64,46 @@ PREVIEW_SECONDS = .76
 MIN_MOTION_SECONDS = .18
 
 
-def flare_reference():
-    manifest = json.loads((MODEL_DIR / "manifest.json").read_text())
+def reader_reference(manifest):
     ref = np.asarray(manifest["preprocess"]["lip_reference"], dtype=np.float32)
-    if (manifest.get("decoder") != "small" or ref.shape != (4, 2)
+    if (manifest.get("decoder") not in ("small", "vsr-pt") or ref.shape != (4, 2)
             or not np.isfinite(ref).all()):
-        raise ValueError("Invalid FLARE manifest")
+        raise ValueError("Invalid reader manifest")
     return ref
+
+
+def pack_settings(manifest=None):
+    """The language a pack writes in and its punctuation model pair.
+
+    The English reader's manifest predates both fields, so absent values mean
+    the port's defaults. A pack may silence punctuation with an empty list.
+    """
+    if manifest is None:
+        manifest = json.loads((MODEL_DIR / "manifest.json").read_text())
+    files = manifest.get("punctuation", list(ENGLISH))
+    # Only plain file names inside the pack, never a path elsewhere on disk.
+    if not isinstance(files, list) or len(files) not in (0, 2) or not all(
+            type(name) is str and name == Path(name).name and name.strip(". ") == name
+            for name in files):
+        raise ValueError("Invalid reader manifest")
+    language = manifest.get("language", "en")
+    if manifest.get("decoder") == "vsr-pt" and (
+            language != "pt" or manifest.get("dictionary") != "dict.wrd.txt"
+            or files != ["sp.model", "model.onnx"]):
+        raise ValueError("Invalid Portuguese VSR manifest")
+    return language, tuple(files)
 
 
 class Engine:
     def __init__(self):
-        self.reference = flare_reference()
+        manifest = json.loads((MODEL_DIR / "manifest.json").read_text())
+        self.reference = reader_reference(manifest)
+        self.language, self.punctuation = pack_settings(manifest)
+        self.is_vsr = manifest["decoder"] == "vsr-pt"
+        self.assessment = False
+        self.training_prompt = None
+        self.gains = None
+        self.model_name = "VSR-PT" if self.is_vsr else "FLARE"
         self.pending = set()
         self.text = ""
         self.live_id = None
@@ -82,7 +113,11 @@ class Engine:
         # A startup failure must reach the protocol before "ready". The decoder
         # stays on CPU while the face and lip streams use Metal when available.
         torch.set_num_threads(6)
-        self.model = flare.load(MODEL_DIR, device="cpu")
+        if self.is_vsr:
+            import vsr_pt
+            self.model = vsr_pt.load(MODEL_DIR)
+        else:
+            self.model = flare.load(MODEL_DIR, device="cpu")
         if torch.backends.mps.is_available():
             try:
                 self.model.encoder.to("mps")
@@ -107,9 +142,12 @@ class Engine:
                 return None
             for attempt in range(2):
                 try:
-                    enc = model.encode(batch[:, 0], batch[:, 1]).cpu()
+                    enc = model.encode(batch[:, 0], None if self.is_vsr else batch[:, 1]).cpu()
                     if not torch.isfinite(enc).all():
                         raise ArithmeticError("Invalid visual encoding")
+                    gains = self.gains
+                    if gains is not None and not self.training_prompt:
+                        return enc * gains
                     return enc
                 except Exception:
                     if attempt or model.device != "mps":
@@ -124,6 +162,8 @@ class Engine:
     def decode(self, enc, cancelled, beam):
         if enc is None or cancelled():
             return ""
+        if self.is_vsr:
+            return self.model.decode(enc, cancelled, beam)
         try:
             return decode(self.model, enc, cancelled, beam=beam)
         except Exception:
@@ -149,11 +189,13 @@ class Engine:
                 with output:
                     if not cancelled() and text and text != self.text:
                         self.text = text
-                        emit("partial", id=key, text=text, model="FLARE")
+                        emit("partial", id=key, text=text, model=self.model_name)
             except Exception:
                 report_error("preview")
 
     def preview(self, key, frames):
+        if self.training_prompt:
+            return
         try:
             self.previews.get_nowait()
         except Empty:
@@ -165,7 +207,7 @@ class Engine:
             self.live_id = None
             self.pending.add(key)
             draft, self.text = self.text, ""
-            emit("pending", id=key, text=draft, model="FLARE")
+            emit("pending", id=key, text=draft, model=self.model_name)
             if weak or len(frames) < 5 or frames[-1][0] - frames[0][0] < .28:
                 self.complete(key, "")
                 return
@@ -181,20 +223,44 @@ class Engine:
             return key not in self.pending
         try:
             enc = self.encode(frames25(frames), cancelled)
-            text = self.decode(enc, cancelled, beam=4)
+            text, suggestion = self.final_text(enc, cancelled, beam=4)
         except Exception:
             report_error("quick finish")
-            text = ""
-        self.complete(key, text or draft)
+            text, suggestion = "", None
+        self.complete(key, text or draft, suggestion)
 
-    def complete(self, key, text):
+    @torch.inference_mode()
+    def final_text(self, enc, cancelled, beam, comparisons=None):
+        if not self.is_vsr or enc is None or cancelled():
+            return self.decode(enc, cancelled, beam), None
+        alternatives = []
+        text = self.model.decode(enc, cancelled, beam, alternatives=alternatives)
+        if comparisons is not None and text:
+            comparisons.extend(dict.fromkeys(candidate for candidate, _ in alternatives
+                                             if candidate and candidate != text))
+        try:
+            from context_pt import suggest
+            corrected = suggest(text, alternatives)
+            return text, corrected if corrected != text else None
+        except Exception:
+            report_error("Portuguese context")
+            return text, None
+
+    def complete(self, key, text, suggestion=None, comparisons=None, update=None):
         with output:
             if key in self.pending:
                 self.pending.remove(key)
-                emit("final", id=key, text=text, model="FLARE")
+                extra = {"suggestion": suggestion} if suggestion else {}
+                if self.assessment and comparisons is not None:
+                    extra["alternatives"] = comparisons
+                if self.training_prompt and update is not None:
+                    extra["update"] = update
+                emit("final", id=key, text=text, model=self.model_name, **extra)
 
-    def reset(self):
+    def reset(self, assessment=False, prompt=None):
         with output:
+            self.assessment = assessment and self.is_vsr
+            self.training_prompt = prompt if self.is_vsr and not assessment else None
             self.live_id = None
             self.text = ""
             self.pending.clear()
@@ -207,16 +273,23 @@ class Engine:
 
     def final_worker(self):
         while True:
-            frames = fallback = enc = text = None
+            frames = fallback = enc = text = suggestion = comparisons = prompt = update = None
             key, frames, fallback = self.phrases.get()
             def cancelled():
                 return key not in self.pending
             if cancelled():
                 continue
             try:
+                prompt = self.training_prompt
                 enc = self.encode(frames25(frames), cancelled)
-                text = self.decode(enc, cancelled, beam=10)
-                self.complete(key, text or fallback)
+                if prompt and enc is not None and not cancelled():
+                    from personal_pt import fit_take
+                    update = fit_take(self.model, enc, prompt)
+                    self.complete(key, "", update=update)
+                    continue
+                comparisons = [] if self.assessment else None
+                text, suggestion = self.final_text(enc, cancelled, beam=10, comparisons=comparisons)
+                self.complete(key, text or fallback, suggestion, comparisons if text else None)
             except Exception:
                 report_error("refinement")
                 self.complete(key, fallback)
@@ -292,6 +365,7 @@ class Capture:
         self.id = 0
         self.last_meter = -1
         self.ref = engine.reference
+        self.threshold = .032
         self.clear()
 
     def clear(self, preserve_pose=False):
@@ -344,11 +418,17 @@ class Capture:
             self.smooth(i,n-1-i)
 
     def aligned(self,y,sm):
+        if self.engine.is_vsr is True:
+            return aligned_mouth(y, sm, self.ref)[None]
         m = _transform(sm,self.ref)
         canvas = cv2.warpAffine(y,m,(256,256),flags=cv2.INTER_LINEAR)
         cx,cy = np.rint(np.clip(sm[3]@m[:,:2].T + m[:,2],48,208)).astype(int)
         return np.stack((canvas[cy-48:cy+48,cx-48:cx+48],
                          cv2.resize(canvas,(96,96),interpolation=cv2.INTER_AREA)))
+
+    def set_threshold(self, millionths):
+        if 18000 <= millionths <= 42000:
+            self.threshold = millionths / 1_000_000
 
     def motion(self, lm, now):
         span = max(1.,float(np.linalg.norm(lm[33]-lm[263])))
@@ -383,7 +463,7 @@ class Capture:
                 self.pre.append(crop)
                 while self.pre[0][0]<now-.48:
                     self.pre.popleft()
-                self.held = self.held+1 if mag>.032 else 0
+                self.held = self.held+1 if mag>self.threshold else 0
                 if self.held>=2:
                     self.id+=1
                     self.engine.live_id=self.id
@@ -393,7 +473,7 @@ class Capture:
                     self.last_preview=now
             else:
                 self.phrase.append(crop)
-                if mag>.024:
+                if mag>self.threshold*.75:
                     self.last_motion=now
         else:
             self.held=0
@@ -416,6 +496,7 @@ class Capture:
         # Preserve the average 30 Hz cadence across uneven camera arrivals.
         if now >= self.last_meter:
             emit("face",found=found,motion=self.pose.energy,active=bool(self.phrase),
+                 movement=mag if found else 0.,
                  x=self.pose.x,y=self.pose.y)
             self.last_meter=max(self.last_meter+1/30,now+.012)
 
@@ -440,12 +521,26 @@ def read_format_request(src, worker):
     return True
 
 
+def read_personal_value(src):
+    header = src.read(4)
+    if len(header) != 4:
+        raise ValueError("Missing personalization size")
+    size, = struct.unpack(">I", header)
+    if not 1 <= size <= 32768:
+        raise ValueError("Invalid personalization size")
+    data = src.read(size)
+    if len(data) != size:
+        raise ValueError("Truncated personalization value")
+    return json.loads(data)
+
+
 def main():
     tracker=FaceTracker(MODEL_DIR / "landmarks.task")
     engine=Engine()
     cap=Capture(engine,tracker)
-    punctuation=PunctuationWorker(emit, folder=MODEL_DIR, warm=os.getenv("SPEECHLESS_PUNCTUATION","1")=="1")
-    emit("ready")
+    punctuation=PunctuationWorker(emit, folder=MODEL_DIR, files=engine.punctuation,
+                                  warm=os.getenv("SPEECHLESS_PUNCTUATION","1")=="1")
+    emit("ready", language=engine.language)
     replay=float(os.getenv("LIVE_REPLAY_FPS","0"))
     index=0
     origin=None
@@ -470,12 +565,25 @@ def main():
         elif size in (4,5):
             cap.finish(quick_final=size == 4)
             emit("boundary")
-        elif size==1:
-            engine.reset()
+        elif timestamp is None and size in (1, 3, 9):
+            prompt = read_personal_value(src) if size == 9 else None
+            if size == 9 and (not isinstance(prompt, str) or not 1 <= len(prompt) <= 160):
+                raise ValueError("Invalid practice prompt")
+            engine.reset(assessment=size == 3, prompt=prompt)
             cap.clear()
             origin=None
             emit("reset")
             emit("face",found=False,active=False,motion=0.,x=0.,y=0.)
+        elif timestamp is None and size == 10:
+            from personal_pt import profile
+            values = read_personal_value(src)
+            engine.gains = profile(values) if engine.is_vsr else None
+            values = None
+        elif timestamp is None and size==2:
+            raw = src.read(4)
+            if len(raw) != 4:
+                break
+            cap.set_threshold(struct.unpack(">I", raw)[0])
         elif timestamp is None and size==6:
             if not read_format_request(src, punctuation):
                 break
@@ -517,5 +625,5 @@ if __name__=="__main__":
         os._exit(0)
     except Exception:
         report_error("reader")
-        emit("error",text="The local reader stopped. Check the models and restart Speechless.")
+        emit("error", text="O leitor local parou. Verifique os modelos e reinicie o FaleMenos.")
         os._exit(1)

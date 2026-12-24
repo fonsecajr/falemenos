@@ -2,13 +2,15 @@
 
 `load(model_dir, device)` reads an inference-only FLARE model package:
 
-    manifest.json        name, decoder and preprocessing parameters
+    manifest.json        name, decoder and preprocessing parameters, plus
+                         "language" and "dictionary" for a language pack
     encoder.safetensors  the FLARE Large visual encoder
     decoder.safetensors  FLARE's small Transformer decoder
+    dict.wrd.txt         the decoder's symbols, for a language pack only
 
 The returned object has `.transcribe(lip, face) -> str`, where `lip` and `face` are
-T×96×96 uint8 crops at 25 fps (`face` may be None), and `.preprocess`, a dict of crop
-parameters.
+T×96×96 uint8 crops at 25 fps (`face` may be None), `.preprocess`, a dict of crop
+parameters, and `.language`, the BCP 47 tag the decoder writes in.
 """
 from __future__ import annotations
 
@@ -32,6 +34,8 @@ class FlareModel:
         self.manifest = json.loads((model_dir / "manifest.json").read_text(encoding="utf-8"))
         self.name = self.manifest["name"]
         self.preprocess = self.manifest["preprocess"]
+        # The English reader predates language packs and is understood to be "en".
+        self.language = self.manifest.get("language", "en")
         self.device = device
         on_gpu = device.startswith("cuda")
         self.dtype = torch.float16 if on_gpu else torch.float32
@@ -47,7 +51,13 @@ class FlareModel:
         self.decoder = SmallDecoder(vocab=sd["embed_tokens.weight"].shape[0])
         self.decoder.load_state_dict(sd)
         self.decoder.to(device=device, dtype=self.dtype).eval()
-        self.symbols = load_symbols(HERE / "dict.wrd.txt")
+        # The English reader keeps the port's dictionary. A language pack names
+        # its own, and it must match the decoder's tied embedding.
+        dictionary = model_dir / self.manifest["dictionary"] if self.manifest.get("dictionary") \
+            else HERE / "dict.wrd.txt"
+        self.symbols = load_symbols(dictionary)
+        if len(self.symbols) != sd["embed_tokens.weight"].shape[0]:
+            raise ValueError("Decoder vocabulary mismatch")
         self.beam = beam or 10
 
     @torch.no_grad()

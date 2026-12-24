@@ -148,23 +148,26 @@ def defer_plotting(packages):
     drawing = packages / "mediapipe/tasks/python/vision/drawing_utils.py"
     text = drawing.read_text()
     statement = "import matplotlib.pyplot as plt"
-    if "# Speechless: defer" in text:
+    if "# FaleMenos: defer" in text:
         return
     if text.count(statement) != 1 or text.count("  plt.figure(") != 1:
         raise RuntimeError("Check MediaPipe drawing imports before packaging")
-    drawing.write_text(text.replace(statement, "# Speechless: defer plotting imports until plot_landmarks is called.")
+    drawing.write_text(text.replace(statement, "# FaleMenos: defer plotting imports until plot_landmarks is called.")
                            .replace("  plt.figure(", "  " + statement + "\n  plt.figure("))
 
 
-def assemble(build, output):
-    pyroot = build / "python"
+def copy_interpreter(pyroot, output):
     libs = output / "lib/python3.12"
     (output / "bin").mkdir(parents=True)
     shutil.copyfile(pyroot / "bin/python3.12", output / "bin/python3")
     copy_tree(pyroot / "lib/python3.12", libs, lambda p: excluded(p) or p.parts[0] in {
         "site-packages", "ensurepip", "venv", "idlelib", "turtledemo", "tkinter"
     } or p.name.startswith(("_tkinter.", "_xxtestfuzz.", "config-3.12")))
-    packages = libs / "site-packages"
+    return libs / "site-packages"
+
+
+def assemble(build, output):
+    packages = copy_interpreter(build / "python", output)
     copy_tree(build / "package-staging", packages, lambda p: excluded(p)
               or p.parts[0] in {"bin", "cv2"} or p.parts[0].startswith("opencv_contrib_python-")
               or str(p) in {"torch/include", "torch/share", "torch/bin/protoc",
@@ -194,7 +197,7 @@ def copy_notices(build, output, packages):
     for name in ("flatbuffers", "safetensors", "sentencepiece"):
         dist = next(packages.glob(name + "-*.dist-info"))
         shutil.copyfile(cv / "LICENSE", dist / "LICENSE.txt")
-    lines = ["Speechless runtime dependencies", "",
+    lines = ["FaleMenos runtime dependencies", "",
              "CPython 3.12.16, python-build-standalone build 20261215 (Apple silicon)",
              "OpenCV 4.10.0, image-only build with libjpeg-turbo 3.0.3 and zlib 1.3.1",
              "This software is based in part on the work of the Independent JPEG Group.",
@@ -243,12 +246,13 @@ def audit(output):
             ("name /System/Library/", "name /usr/lib/", "name /DLC/")):
             raise RuntimeError(f"Unexpected absolute dependency in {current}: {line}")
     print(f"Assembled {len(binaries)} native components", flush=True)
+    return binaries
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="New runtime directory outside any signed bundle")
-    parser.add_argument("--cache", type=Path, default=Path.home() / "Library/Caches/SpeechlessBuild/3.12.16")
+    parser.add_argument("--cache", type=Path, default=Path.home() / "Library/Caches/FaleMenosBuild/3.12.16")
     parser.add_argument("--offline", action="store_true", help="Use already downloaded and verified artifacts")
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args()

@@ -10,16 +10,16 @@ def check_app(bundle):
     if not info.get("NSCameraUsageDescription", "").strip():
         raise SystemExit("Missing camera usage description")
     if "NSMicrophoneUsageDescription" in info:
-        raise SystemExit("Speechless must not request microphone access")
+        raise SystemExit("FaleMenos must not request microphone access")
 
     signature = subprocess.check_output(
         ["codesign", "--display", "--xml", "--entitlements", "-", str(bundle)]
     )
     rights = plistlib.loads(signature) if signature else {}
     if rights.get("com.apple.security.device.camera") is not True:
-        raise SystemExit("Missing camera entitlement in the signed Speechless app")
+        raise SystemExit("Missing camera entitlement in the signed FaleMenos app")
     if rights.get("com.apple.security.device.audio-input") or rights.get("com.apple.security.device.microphone"):
-        raise SystemExit("Unexpected microphone entitlement in the signed Speechless app")
+        raise SystemExit("Unexpected microphone entitlement in the signed FaleMenos app")
 
 
 if __name__ == "__main__":

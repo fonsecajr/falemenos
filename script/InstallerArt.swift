@@ -7,7 +7,7 @@ let app = URL(fileURLWithPath:CommandLine.arguments[2])
 let width = 680, height = 414
 let scale1 = NSSize(width:width,height:height)
 let drop = NSImage(contentsOf:directory.appendingPathComponent("silver.png"))!
-let appIcon = NSImage(contentsOf:app.appendingPathComponent("Contents/Resources/Speechless.icns"))!
+let appIcon = NSImage(contentsOf:app.appendingPathComponent("Contents/Resources/FaleMenos.icns"))!
 let folderIcon = NSWorkspace.shared.icon(forFile:"/Applications")
 func render(_ scale:Int, _ preview:Bool) throws {
     let image = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:width*scale,pixelsHigh:height*scale,
@@ -42,8 +42,8 @@ func render(_ scale:Int, _ preview:Bool) throws {
     metal(x:17,y:392,side:219,turn:-2.64,stretch:1.26)
     metal(x:116,y:308,side:27,turn:0.76)
     metal(x:66,y:287,side:11,turn:-1.2)
-    text("Speechless",top:40,size:43,weight:.bold,ink:0.045,kern:-1.95)
-    text("Drag Speechless into Applications.",top:101,size:17,weight:.regular,ink:0.25,kern:-0.28)
+    text("FaleMenos",top:40,size:43,weight:.bold,ink:0.045,kern:-1.95)
+    text("Arraste o FaleMenos para a pasta Aplicativos.",top:101,size:17,weight:.regular,ink:0.25,kern:-0.28)
     let line=NSBezierPath()
     line.move(to:NSPoint(x:301,y:201));line.line(to:NSPoint(x:379,y:201))
     line.move(to:NSPoint(x:362,y:218));line.line(to:NSPoint(x:379,y:201));line.line(to:NSPoint(x:362,y:184))
@@ -52,9 +52,9 @@ func render(_ scale:Int, _ preview:Bool) throws {
     line.lineJoinStyle = .round
     NSColor(white:0.17,alpha:1).setStroke()
     line.stroke()
-    text("Open Speechless and allow access when prompted.",top:348,size:15,weight:.medium,ink:0.34,kern:-0.12)
+    text("Abra o FaleMenos e permita o acesso quando solicitado.",top:348,size:15,weight:.medium,ink:0.34,kern:-0.12)
     if preview {
-        for (x,icon,name) in [(CGFloat(184),appIcon,"Speechless"),(CGFloat(496),folderIcon,"Applications")] {
+        for (x,icon,name) in [(CGFloat(184),appIcon,"FaleMenos"),(CGFloat(496),folderIcon,"Applications")] {
             icon.draw(in:NSRect(x:x-60,y:141,width:120,height:120))
             text(name,x:x,top:277,size:14,weight:.medium,ink:0.1,kern:0)
         }

@@ -44,6 +44,17 @@ def _transform(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
     return tf
 
 
+def aligned_mouth(gray, marks, reference):
+    """VSR-only path. Map the smoothed mouth directly onto a 96-pixel crop."""
+    tf = _transform(marks, reference)
+    # Keep the same pixel grid as the training canvas. Translate the output
+    # instead of warping a whole face and discarding everything but the lips.
+    center = np.rint(np.clip(tf[:, :2] @ marks[3] + tf[:, 2], 48, 208))
+    tf[:, 2] += 48 - center
+    return cv2.warpAffine(gray, tf, (96, 96), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
 def lip_crops(frames: list[np.ndarray], anchors: list[np.ndarray], p: CropParams) -> np.ndarray:
     canvas, half = p.reference_canvas, p.size // 2
     out = np.empty((len(frames), p.size, p.size), np.uint8)

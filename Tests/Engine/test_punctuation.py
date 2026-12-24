@@ -5,7 +5,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Event, current_thread
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Engine"))
 from punctuation import Punctuator, PunctuationWorker, safe_result
@@ -30,7 +30,51 @@ class PunctuationTests(unittest.TestCase):
             with self.subTest(source=source, candidate=candidate):
                 self.assertEqual(safe_result(source, candidate), source)
 
-    def test_unsupported_text_and_long_input_bypass_model(self):
+    def test_accented_words_are_formatted_but_never_respelled(self):
+        self.assertEqual(safe_result("você pode vir hoje", "Você pode vir, hoje?"), "Você pode vir, hoje?")
+        self.assertEqual(safe_result("isso é ação da empresa", "Isso é ação da empresa."),
+                         "Isso é ação da empresa.")
+        for source, candidate in [
+            ("o cafe esta pronto", "O café está pronto."), ("o pao", "O pão."),
+            ("e ai", "É aí?"), ("nao vou", "Não vou."), ("avó", "Avô."),
+            ("rua ã", "Rua A."), ("sim", "¡Sí."), ("meu e-mail", "Meu e-mail."),
+        ]:
+            with self.subTest(source=source, candidate=candidate):
+                self.assertEqual(safe_result(source, candidate), source)
+
+    def test_accented_text_reaches_the_model_in_nfc(self):
+        import numpy as np
+
+        formatter = Punctuator.__new__(Punctuator)
+        formatter.tokenizer = Mock()
+        formatter.tokenizer.encode.return_value = [1, 5, 6, 2]
+        formatter.tokenizer.id_to_piece.side_effect = ["▁olá", "▁mundo"]
+        formatter.model = Mock()
+        marks, caps = np.zeros((1, 4), dtype=np.int64), np.zeros((1, 4, 16), dtype=bool)
+        marks[0, 2], caps[0, 1, 1] = 2, True
+        formatter.model.run.return_value = (None, marks, caps, None)
+        self.assertEqual(formatter.format("ola\u0301 mundo"), "Olá mundo.")
+        formatter.tokenizer.encode.assert_called_once_with("olá mundo", add_bos=True, add_eos=True)
+        for source in ("meu e-mail", "ação!\nfim", "x" * 4097):
+            self.assertEqual(formatter.format(source), source)
+        self.assertEqual(formatter.model.run.call_count, 1)
+
+    def test_worker_loads_only_the_files_its_language_pack_names(self):
+        with TemporaryDirectory() as root, patch("punctuation.Punctuator") as load:
+            for name in ("english.model", "english.onnx"):
+                (Path(root) / name).touch()
+            emit = Mock()
+            worker = PunctuationWorker(emit, folder=Path(root), files=("pt.model", "pt.onnx"))
+            worker.warm()
+            worker.request(1, "olá")
+            worker.close()
+            load.assert_not_called()
+            emit.assert_called_once_with("formatted", id=1, text="olá")
+            worker = PunctuationWorker(emit, folder=Path(root), files=())
+            worker.request(2, "olá de novo")
+            worker.close()
+            load.assert_not_called()
+            self.assertEqual(emit.call_args, call("formatted", id=2, text="olá de novo"))
         formatter = Punctuator.__new__(Punctuator)
         formatter.tokenizer = Mock()
         formatter.tokenizer.encode.return_value = list(range(257))

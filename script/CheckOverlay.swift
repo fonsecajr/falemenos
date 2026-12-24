@@ -1,7 +1,7 @@
 import AppKit
 
 // Native smoke test with no event tap, camera, reader, or clipboard.
-// swiftc -O Sources/Speechless/Views/{Notch,Pearl,GlassRenderer}.swift Sources/Speechless/Models/CaptureCue.swift script/CheckOverlay.swift -o .build/check-overlay && .build/check-overlay
+// swiftc -O Sources/FaleMenos/Views/{Notch,Pearl,GlassRenderer}.swift Sources/FaleMenos/Models/CaptureCue.swift script/CheckOverlay.swift -o .build/check-overlay && .build/check-overlay
 @main struct CheckOverlay {
     static func main() {
         let app = NSApplication.shared
@@ -77,7 +77,7 @@ import AppKit
         }
         after(6.14) { checkChrome("ready flash",red:true) }
         after(6.6) {
-            check("recording",visible:true,title:"Speak now")
+            check("recording",visible:true,title:CaptureCue.recording.title)
             checkChrome("settled",red:false)
             if !hud.pearl.recording || hud.b.cue != .recording { failures += 1 }
             hud.hide()

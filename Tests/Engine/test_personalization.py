@@ -9,6 +9,31 @@ import live
 
 
 class PersonalizationTests(unittest.TestCase):
+    def test_only_assessments_receive_alternatives_and_reset_clears_the_flag(self):
+        engine = live.Engine.__new__(live.Engine)
+        engine.is_vsr = True
+        engine.model_name = "VSR-PT"
+        engine.pending = set()
+        engine.previews = live.Queue()
+        engine.phrases = live.Queue()
+        engine.encode = Mock(return_value=1)
+        engine.model = Mock()
+
+        def decode(enc, cancelled, beam, alternatives):
+            alternatives.extend([("a casa", .4), ("a casa", .5), ("a caixa", .6)])
+            return "a caixa"
+
+        engine.model.decode = decode
+        for assessment in (True, False):
+            engine.reset(assessment=True) if assessment else engine.reset()
+            engine.pending.add(7)
+            job = (7, [(0., live.np.zeros(1))], "")
+            with (patch.object(engine.phrases, "get", side_effect=[job, StopIteration]),
+                  patch.object(live, "emit") as emit, self.assertRaises(StopIteration)):
+                engine.final_worker()
+            extra = {"alternatives": ["a casa"]} if assessment else {}
+            emit.assert_called_once_with("final", id=7, text="a caixa", model="VSR-PT", **extra)
+
     def test_change_needs_a_similar_visual_alternative_and_local_evidence(self):
         self.assertEqual(context_pt.suggest("ao mesmo tembo", [("ao mesmo tempo", .3)]), "ao mesmo tempo")
         for candidate, gap in [("ao mesmo tempo", 1.6), ("ao mesmo", 0), ("ao mesmo dia", .01),

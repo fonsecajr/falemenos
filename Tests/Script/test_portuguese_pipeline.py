@@ -100,6 +100,10 @@ class PortuguesePipelineTests(unittest.TestCase):
         self.assertEqual(skipped, {"shorter than half a second": 1})
         # 2.4 s at 30 fps resamples to 60 periods of 40 ms.
         self.assertEqual(kept[0][1], 60)
+        frames = preparing.segment(self.rows[0]["video"], 0, None)
+        lips, _, reason = preparing.crops(frames, face, self.params, vsr_crop=True)
+        self.assertIsNone(reason)
+        self.assertEqual(lips.shape, (60, 96, 96))
         for row, frames in kept:
             self.assertEqual(self.clips(self.root / "lip" / f"{row['id']}.mp4"), frames)
             self.assertEqual(self.clips(self.root / "face" / f"{row['id']}.mp4"), frames)

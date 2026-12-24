@@ -80,9 +80,15 @@ struct SetupAccess: Equatable {
         return camera == .authorized ? .ready : .camera
     }
 
+    static let privacySection = "Privacidade e Segurança"
+    static var controlPane: String {
+        if #available(macOS 27, *) { return "Controle do Dispositivo e Acesso a Dados" }
+        return "Acessibilidade"
+    }
+
     var pane: String? {
         switch step {
-        case .accessibility: return "Acessibilidade"
+        case .accessibility: return Self.controlPane
         case .inputMonitoring: return "Monitoração de Entrada"
         default: return nil
         }
@@ -93,6 +99,7 @@ struct SetupAccess: Equatable {
     }
 
     var action: String {
+        if step == .accessibility { return "Abrir \(Self.privacySection)" }
         if let pane { return "Abrir Ajustes de \(pane)" }
         if step == .reconnect { return "Verificar a tecla Option direita" }
         if step == .ready { return "Continuar" }
@@ -101,9 +108,9 @@ struct SetupAccess: Equatable {
 
     var instruction: String {
         switch step {
-        case .accessibility: return "O FaleMenos usa isso para detectar a tecla Option direita e colar onde você digita."
+        case .accessibility: return "Ative o botão ao lado do FaleMenos para que ele detecte a tecla Option direita e cole o texto onde você digita."
         case .inputMonitoring: return "Isso permite que o FaleMenos detecte a tecla Option direita enquanto você usa outros apps."
-        case .reconnect: return "A Acessibilidade está ativada. Verifique o atalho para continuar."
+        case .reconnect: return "O acesso está ativado. Verifique o atalho para continuar."
         case .ready: return "Todas as permissões estão ativadas."
         case .camera:
             switch camera {
@@ -150,8 +157,8 @@ struct SetupAccessView: View {
 
     private func guidance(for pane: String) -> some View {
         Group {
-            Text("Ative \(pane).")
-                .font(.system(size: 36, weight: .semibold)).tracking(-1)
+            Text(access.step == .accessibility ? "Permita o acesso do FaleMenos" : "Ative \(pane).")
+                .font(.system(size: 33, weight: .semibold)).tracking(-1)
                 .accessibilityAddTraits(.isHeader)
             Text(access.instruction)
                 .font(.system(size: 15)).foregroundStyle(Color(white: 0.76))
@@ -162,15 +169,9 @@ struct SetupAccessView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 9) {
                         Image(systemName: "gearshape.fill").font(.system(size: 15))
-                        if #available(macOS 27.0, *), access.step == .accessibility {
-                            Text(pane)
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                            Text("Controle do Dispositivo e Acesso a Dados").foregroundStyle(.white)
-                        } else {
-                            Text("Privacidade e Segurança")
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                            Text(pane).foregroundStyle(.white)
-                        }
+                        Text(SetupAccess.privacySection)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        Text(pane).foregroundStyle(.white)
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color(white: 0.75)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 46)
@@ -191,20 +192,26 @@ struct SetupAccessView: View {
                             }
                     }.frame(height: 68)
                 }
-                .padding(.horizontal, 20).frame(width: 445)
+                .padding(.horizontal, 20).frame(width: 540)
                 .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.11)))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Abrir \(pane) nos Ajustes. Ative o botão ao lado de \(name).")
+            .accessibilityLabel("Abrir \(SetupAccess.privacySection), \(pane). Ative o botão ao lado de \(name).")
             .padding(.top, 24)
             settingsActions.padding(.top, 26)
             Spacer()
             Group {
-                if showRecovery {
-                    Text("O acesso continua desativado. Se o botão já estiver ligado, remova o FaleMenos com **−**, adicione esta cópia com **+** e ative-o.")
+                if access.step == .accessibility {
+                    if showRecovery {
+                        Text("Se o acesso travou, remova o FaleMenos da lista com **−**. Clique no botão abaixo e arraste o app do Finder para a lista. Ative o FaleMenos e clique em **Avançar**.")
+                    } else {
+                        Text("Se o acesso travar, remova o FaleMenos da lista com **−**. Para adicioná-lo, clique no botão abaixo e arraste o app do Finder para a lista nos Ajustes.")
+                    }
+                } else if showRecovery {
+                    Text("Se o botão já estiver ligado, remova o FaleMenos da lista com **−** e adicione o app do Finder com **+**. Ative-o e clique em **Avançar**. Não é preciso desinstalar.")
                 } else {
-                    Text("Se o FaleMenos não estiver na lista, clique em **+** nos Ajustes para adicioná-lo.")
+                    Text("Use **+** para adicionar o FaleMenos. Se o acesso travar, remova o app da lista com **−** e adicione-o novamente com **+**.")
                 }
             }
             .multilineTextAlignment(.center).frame(width: 520)
@@ -242,7 +249,7 @@ struct SetupAccessView: View {
                 .padding(.top, 9).padding(.bottom, 31)
             VStack(spacing: 0) {
                 Divider()
-                accessRow("Acessibilidade", symbol: "option", granted: !access.needsAccessibility,
+                accessRow(SetupAccess.controlPane, symbol: "option", granted: !access.needsAccessibility,
                           detail: "Detecta a tecla Option direita e cola no campo de texto em uso.")
                 Divider()
                 accessRow("Câmera", symbol: "camera", granted: access.camera == .authorized,

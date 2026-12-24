@@ -207,7 +207,7 @@ final class FaleMenosApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func hint() {
         if replayMode {hud.display("FaleMenos","Prévia do vídeo",seconds:2);return}
         if needsAX {
-            hud.display("Permita o FaleMenos em Acessibilidade","Option direita e colagem automática",tone:.warning,seconds:6)
+            hud.display("Ative o FaleMenos em Privacidade e Segurança",SetupAccess.controlPane,tone:.warning,seconds:6)
         } else if pendingRight {
             hud.display(shortcut.error ?? "Option direita desconectada","Verifique o menu do FaleMenos",tone:.warning,seconds:6)
         } else if needsCamera {
@@ -516,7 +516,7 @@ final class FaleMenosApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let token=session
         paste.deliver(text,paste:pasteWanted) { [weak self] result in
             guard let self,self.session==token else{return}
-            let msg=self.pasteWanted && !self.paste.trusted && result.hasPrefix("Copiado") ? "Copiado · ative Acessibilidade para colar automaticamente" : result
+            let msg=self.pasteWanted && !self.paste.trusted && result.hasPrefix("Copiado") ? "Copiado · permita a colagem em Privacidade e Segurança" : result
             self.hud.display(text,msg,tone:.done,seconds:2.8)
         }
     }
@@ -556,7 +556,7 @@ extension FaleMenosApp {
         } else if !studio.ready {
             item(menu,"Preparando…")
         } else if needsAX {
-            item(menu,"Abrir Ajustes de Acessibilidade…",#selector(permission))
+            item(menu,setupAccess.action + "…",#selector(permission))
         } else if pendingRight {
             if !CGPreflightListenEventAccess() {item(menu,"Ativar Monitoração de Entrada…",#selector(permission))}
             item(menu,"Tentar a tecla Option direita de novo",#selector(retrySetup))

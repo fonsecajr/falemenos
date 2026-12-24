@@ -35,10 +35,18 @@ else
   verify() { "$runtime/bin/python3" -B script/pack_portuguese.py verify --out "$1" --digests "$assets_list"; }
 fi
 verify "$flare_assets"
-if [[ "$mode" == --package || "$mode" == --release-layout ]]; then
+if [[ "$mode" == --standalone && "$language" != pt ]]; then
+  echo "O pacote local independente exige o VSR-PT." >&2
+  exit 1
+fi
+if [[ "$mode" == --package || "$mode" == --release-layout || "$mode" == --standalone ]]; then
   bundle="${2:?Provide a staging directory}/$name.app"
   [[ ! -e "$bundle" ]] || { echo "Staging bundle already exists" >&2; exit 1; }
 else
+  if [[ -d "$bundle/Contents/Resources/Runtime" ]]; then
+    echo "Versão independente instalada. Use --standalone com uma pasta de preparação vazia." >&2
+    exit 1
+  fi
   # Stop only an earlier build launched from this checkout.
   while read -r pid; do
     [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true
@@ -89,20 +97,27 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 if [[ "$language" == pt ]]; then
-  plutil -replace CFBundleShortVersionString -string "0.13.3" "$bundle/Contents/Info.plist"
-  plutil -replace CFBundleVersion -string "25" "$bundle/Contents/Info.plist"
-  plutil -replace FaleMenosDisplayVersion -string "0.13.3 · experimental" "$bundle/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "0.13.4" "$bundle/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "26" "$bundle/Contents/Info.plist"
+  plutil -replace FaleMenosDisplayVersion -string "0.13.4 · experimental" "$bundle/Contents/Info.plist"
   cat LICENSE THIRD_PARTY.md "$flare_assets/LICENSE" "$flare_assets/LICENSE.Punctuation" > "$bundle/Contents/Resources/Acknowledgements.txt"
 fi
 if [[ "$mode" == --release-layout ]]; then
   plutil -insert FaleMenosEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
   exit 0
 fi
-xattr -cr "$bundle"
-codesign --force --timestamp=none --entitlements Resources/FaleMenos.entitlements --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
+if [[ "$mode" == --standalone ]]; then
+  runtime="${SPEECHLESS_RUNTIME:-$HOME/Library/Application Support/FaleMenos/Runtime}"
+  "$runtime/bin/python3" -B script/embed_local.py "$bundle/Contents/Resources/Runtime"
+  plutil -insert FaleMenosEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
+  ./script/sign_local.sh "$bundle"
+else
+  xattr -cr "$bundle"
+  codesign --force --timestamp=none --entitlements Resources/FaleMenos.entitlements --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
+fi
 python3 -B script/verify_camera.py "$bundle"
 case "$mode" in
-  --package) codesign --verify --strict "$bundle" ;;
+  --package|--standalone) codesign --verify --strict "$bundle" ;;
   run) /usr/bin/open -n "$bundle" ;;
   --debug) lldb -- "$bundle/Contents/MacOS/$exe" ;;
   --logs) /usr/bin/open -n "$bundle"; /usr/bin/log stream --info --predicate 'process == "FaleMenosHUD"' ;;

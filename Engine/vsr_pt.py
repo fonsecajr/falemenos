@@ -5,6 +5,7 @@ checkpoint. No fairseq, training code, audio stream or network access.
 """
 import math
 
+import cv2
 import numpy as np
 import torch
 from torch import nn
@@ -13,6 +14,17 @@ from safetensors.torch import load_file
 
 DIM, HEADS, WIDTH = 768, 12, 64
 BLANK, UNKNOWN, EOS = 0, 1, 1002
+
+
+def mouth_input(lips, side=88):
+    """Select the field of view while preserving the network's input size."""
+    if side not in (76, 88, 96) or lips.ndim != 3 or lips.shape[1:] != (96, 96):
+        raise ValueError("Invalid VSR crop")
+    edge = (96 - side) // 2
+    region = lips[:, edge:edge+side, edge:edge+side]
+    if side == 88:
+        return region.copy()
+    return np.stack([cv2.resize(f, (88, 88), interpolation=cv2.INTER_LINEAR) for f in region])
 
 
 def symbols(path):
@@ -210,9 +222,8 @@ class Reader(nn.Module):
         self.ctc.ctc_lo = nn.Linear(DIM, EOS + 1)
         self.device = "cpu"
 
-    def encode(self, lips, face):
-        # VSR uses only the central 88 pixels of the aligned mouth at 25 fps.
-        x = torch.from_numpy(lips[:, 4:92, 4:92].copy()).float()
+    def encode(self, lips, face, side=88):
+        x = torch.from_numpy(mouth_input(lips, side)).float()
         return self.encoder(((x / 255 - 0.421) / 0.165).to(self.device))
 
     def decode(self, enc, cancelled, beam, alternatives=None):

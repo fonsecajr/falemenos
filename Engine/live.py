@@ -1,8 +1,11 @@
 """Live silent dictation. stdin is a sequence of big endian UInt32-prefixed JPEGs.
 0 ends a phrase, 1 clears the session, 2 sets the movement threshold (UInt32 millionths).
-4 finishes synchronously, 5 queues a full-phrase finish.
+3 resets for an assessment with alternative readings, 4 finishes synchronously,
+5 queues a full-phrase finish.
 6 formats a caption or completed dictation (UInt32 byte count and UTF-8 JSON),
 7 releases the optional punctuation model, 8 warms it after re-enabling.
+9 resets for one supervised take, 10 sets or clears VSR gains. Both use a
+length-prefixed JSON value. Only a training take supplies a prompt.
 The high length bit indicates a UInt64 PTS in microseconds precedes the JPEG.
 Each line on stdout is a JSON event. All video and inference buffers stay in RAM.
 """
@@ -26,7 +29,7 @@ from fast_beam import decode
 from flare.small_decoder import detokenise
 from flface import FaceTracker
 from flanchors import anchors
-from flcrops import _transform
+from flcrops import _transform, aligned_mouth
 from punctuation import ENGLISH, PunctuationWorker
 
 cv2.setNumThreads(2)
@@ -97,6 +100,9 @@ class Engine:
         self.reference = reader_reference(manifest)
         self.language, self.punctuation = pack_settings(manifest)
         self.is_vsr = manifest["decoder"] == "vsr-pt"
+        self.assessment = False
+        self.training_prompt = None
+        self.gains = None
         self.model_name = "VSR-PT" if self.is_vsr else "FLARE"
         self.pending = set()
         self.text = ""
@@ -136,9 +142,12 @@ class Engine:
                 return None
             for attempt in range(2):
                 try:
-                    enc = model.encode(batch[:, 0], batch[:, 1]).cpu()
+                    enc = model.encode(batch[:, 0], None if self.is_vsr else batch[:, 1]).cpu()
                     if not torch.isfinite(enc).all():
                         raise ArithmeticError("Invalid visual encoding")
+                    gains = self.gains
+                    if gains is not None and not self.training_prompt:
+                        return enc * gains
                     return enc
                 except Exception:
                     if attempt or model.device != "mps":
@@ -185,6 +194,8 @@ class Engine:
                 report_error("preview")
 
     def preview(self, key, frames):
+        if self.training_prompt:
+            return
         try:
             self.previews.get_nowait()
         except Empty:
@@ -219,11 +230,14 @@ class Engine:
         self.complete(key, text or draft, suggestion)
 
     @torch.inference_mode()
-    def final_text(self, enc, cancelled, beam):
+    def final_text(self, enc, cancelled, beam, comparisons=None):
         if not self.is_vsr or enc is None or cancelled():
             return self.decode(enc, cancelled, beam), None
         alternatives = []
         text = self.model.decode(enc, cancelled, beam, alternatives=alternatives)
+        if comparisons is not None and text:
+            comparisons.extend(dict.fromkeys(candidate for candidate, _ in alternatives
+                                             if candidate and candidate != text))
         try:
             from context_pt import suggest
             corrected = suggest(text, alternatives)
@@ -232,15 +246,21 @@ class Engine:
             report_error("Portuguese context")
             return text, None
 
-    def complete(self, key, text, suggestion=None):
+    def complete(self, key, text, suggestion=None, comparisons=None, update=None):
         with output:
             if key in self.pending:
                 self.pending.remove(key)
                 extra = {"suggestion": suggestion} if suggestion else {}
+                if self.assessment and comparisons is not None:
+                    extra["alternatives"] = comparisons
+                if self.training_prompt and update is not None:
+                    extra["update"] = update
                 emit("final", id=key, text=text, model=self.model_name, **extra)
 
-    def reset(self):
+    def reset(self, assessment=False, prompt=None):
         with output:
+            self.assessment = assessment and self.is_vsr
+            self.training_prompt = prompt if self.is_vsr and not assessment else None
             self.live_id = None
             self.text = ""
             self.pending.clear()
@@ -253,16 +273,23 @@ class Engine:
 
     def final_worker(self):
         while True:
-            frames = fallback = enc = text = None
+            frames = fallback = enc = text = suggestion = comparisons = prompt = update = None
             key, frames, fallback = self.phrases.get()
             def cancelled():
                 return key not in self.pending
             if cancelled():
                 continue
             try:
+                prompt = self.training_prompt
                 enc = self.encode(frames25(frames), cancelled)
-                text, suggestion = self.final_text(enc, cancelled, beam=10)
-                self.complete(key, text or fallback, suggestion)
+                if prompt and enc is not None and not cancelled():
+                    from personal_pt import fit_take
+                    update = fit_take(self.model, enc, prompt)
+                    self.complete(key, "", update=update)
+                    continue
+                comparisons = [] if self.assessment else None
+                text, suggestion = self.final_text(enc, cancelled, beam=10, comparisons=comparisons)
+                self.complete(key, text or fallback, suggestion, comparisons if text else None)
             except Exception:
                 report_error("refinement")
                 self.complete(key, fallback)
@@ -391,6 +418,8 @@ class Capture:
             self.smooth(i,n-1-i)
 
     def aligned(self,y,sm):
+        if self.engine.is_vsr is True:
+            return aligned_mouth(y, sm, self.ref)[None]
         m = _transform(sm,self.ref)
         canvas = cv2.warpAffine(y,m,(256,256),flags=cv2.INTER_LINEAR)
         cx,cy = np.rint(np.clip(sm[3]@m[:,:2].T + m[:,2],48,208)).astype(int)
@@ -492,6 +521,19 @@ def read_format_request(src, worker):
     return True
 
 
+def read_personal_value(src):
+    header = src.read(4)
+    if len(header) != 4:
+        raise ValueError("Missing personalization size")
+    size, = struct.unpack(">I", header)
+    if not 1 <= size <= 32768:
+        raise ValueError("Invalid personalization size")
+    data = src.read(size)
+    if len(data) != size:
+        raise ValueError("Truncated personalization value")
+    return json.loads(data)
+
+
 def main():
     tracker=FaceTracker(MODEL_DIR / "landmarks.task")
     engine=Engine()
@@ -523,12 +565,20 @@ def main():
         elif size in (4,5):
             cap.finish(quick_final=size == 4)
             emit("boundary")
-        elif size==1:
-            engine.reset()
+        elif timestamp is None and size in (1, 3, 9):
+            prompt = read_personal_value(src) if size == 9 else None
+            if size == 9 and (not isinstance(prompt, str) or not 1 <= len(prompt) <= 160):
+                raise ValueError("Invalid practice prompt")
+            engine.reset(assessment=size == 3, prompt=prompt)
             cap.clear()
             origin=None
             emit("reset")
             emit("face",found=False,active=False,motion=0.,x=0.,y=0.)
+        elif timestamp is None and size == 10:
+            from personal_pt import profile
+            values = read_personal_value(src)
+            engine.gains = profile(values) if engine.is_vsr else None
+            values = None
         elif timestamp is None and size==2:
             raw = src.read(4)
             if len(raw) != 4:

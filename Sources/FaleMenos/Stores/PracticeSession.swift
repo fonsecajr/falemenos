@@ -11,16 +11,20 @@ extension PracticeUpload: PracticeSubmitting {}
 /// Playground is local. Each prompted clip requires a separate confirmed hold,
 /// and the set is submitted only once all six match and the last key is up.
 final class PracticeSession: ObservableObject {
-    enum Page: Equatable { case playground, prompt, complete, transfer, finished, calibrated, report }
+    enum Page: Equatable { case playground, prompt, complete, transfer, finished, calibrated, report, profile }
     enum Activity: String {
         case practice = "Prática"
         case calibration = "Calibração pessoal"
         case assessment = "Teste de precisão"
+        case training = "Treino pessoal"
     }
 
     @Published private(set) var activity = Activity.practice
     @Published private(set) var calibrated = false
     private var calibration = LipCalibration()
+    private var training = PersonalTraining()
+    private let profileURL: URL
+    @Published private(set) var profile: PersonalProfile?
     var supportsPersonalization: Bool { script.language == "pt-BR" }
     private var faceFrames = 0
     @Published private(set) var test = ReadingTest()
@@ -81,11 +85,14 @@ final class PracticeSession: ObservableObject {
     var recordsClip: Bool { !disposed && page == .prompt && activity == .practice && uploader.configured }
 
     var practiceNotice: String {
+        if activity == .training {
+            return "Treino local. Se errar a frase, pressione Esc antes de soltar a tecla. Cancelar descarta o treino em andamento."
+        }
         if activity == .calibration {
             return "Apenas a sensibilidade aos seus movimentos será salva neste Mac. Nenhum vídeo será gravado."
         }
         if activity == .assessment {
-            return "Uma tentativa por frase. Só os resultados numéricos ficam neste Mac."
+            return "Uma tentativa por frase. O teste salva os totais e se o perfil estava ativo."
         }
         if !uploader.configured {
             if script.language == "en" {
@@ -104,9 +111,12 @@ final class PracticeSession: ObservableObject {
 
     init(deviceID: String? = nil, reader: Reader, prefs: UserDefaults = .standard,
          language: String = Reader.bundledLanguage,
+         profileURL: URL = PersonalProfile.location,
          uploader: PracticeSubmitting = PracticeUpload(), recorder: PracticeRecorder = PracticeRecorder()) {
         self.deviceID = deviceID
         self.reader = reader
+        self.profileURL = profileURL
+        profile = language == "pt" ? PersonalProfile.load(from: profileURL) : nil
         self.prefs = prefs
         calibrated = prefs.object(forKey: LipCalibration.key) != nil
         self.uploader = uploader
@@ -157,7 +167,7 @@ final class PracticeSession: ObservableObject {
     }
 
     func returnToPlayground() {
-        guard !disposed, !busy, page == .calibrated || page == .report else { return }
+        guard !disposed, !busy, page == .calibrated || page == .report || page == .profile else { return }
         test = ReadingTest()
         previousScore = nil
         calibration = LipCalibration()
@@ -176,11 +186,51 @@ final class PracticeSession: ObservableObject {
         message = "Sensibilidade padrão restaurada."
     }
 
+    func showProfile() {
+        guard !disposed, !busy, page == .playground, hasContext else { return }
+        clearFeedback()
+        page = .profile
+    }
+
+    func toggleProfile() {
+        guard !disposed, !busy, page == .profile, var value = profile else { return }
+        value.enabled.toggle()
+        saveProfile(value)
+    }
+
+    private func saveProfile(_ value: PersonalProfile) {
+        do {
+            try value.save(to: profileURL)
+            profile = value
+            reader.applyProfile(value)
+            message = value.enabled ? "Perfil ativo. Use o teste para comparar." : "O leitor voltou ao padrão."
+        } catch { message = "Não foi possível salvar o perfil neste Mac." }
+    }
+
+    func deleteProfile() {
+        guard !disposed, !busy, page == .profile, profile != nil else { return }
+        do {
+            if FileManager.default.fileExists(atPath: profileURL.path) {
+                try FileManager.default.removeItem(at: profileURL)
+            }
+            reader.applyProfile(nil)
+            profile = nil
+            message = "Perfil apagado. O leitor voltou ao padrão."
+        } catch { message = "Não foi possível apagar o perfil." }
+    }
+
     func start(_ mode: Activity = .practice) {
-        guard !disposed, !busy, page == .playground else { return }
+        guard !disposed, !busy, page == (mode == .training ? .profile : .playground) else { return }
         guard mode == .practice || supportsPersonalization else { return }
         activity = mode
         switch mode {
+        case .training:
+            guard hasContext else { return }
+            training = PersonalTraining()
+            index = 0
+            phrases = ["p02", "v04", "p06", "v08", "p15", "v12"].compactMap { id in
+                script.all.first { $0.id == id }
+            }
         case .practice:
             prefs.set(phrases.map(\.id), forKey: Self.practiceIDs)
             prefs.removeObject(forKey: Self.trainingIDs)
@@ -258,7 +308,10 @@ final class PracticeSession: ObservableObject {
         guard !disposed else { return }
         prepareCamera()
         signal(.starting)
-        let take = reader.beginPractice { [weak self] event in self?.receive(event) }
+        let take = reader.beginPractice(assessment: page == .prompt && activity == .assessment && hasContext,
+                                        trainingPrompt: activity == .training && page == .prompt ? phrase.text : nil) {
+            [weak self] event in self?.receive(event)
+        }
         reading = take
         // A tap, chord or stale key down must not create a training file.
         if !recordsClip || holdConfirmed { recorder.begin(captureClip: recordsClip) }
@@ -399,6 +452,8 @@ final class PracticeSession: ObservableObject {
         let enoughFrames = faceFrames >= 12
         let raw = result.transcript
         let corrected = result.corrected
+        let options = result.assessmentOptions
+        let update = result.trainingUpdate
         finishReading()
         guard enoughFrames else {
             message = "Mantenha o rosto no enquadramento e tente de novo."
@@ -411,17 +466,27 @@ final class PracticeSession: ObservableObject {
             }
         }
         if activity == .assessment {
-            test.record(prompt: phrase.text, raw: raw, corrected: corrected)
+            test.record(prompt: phrase.text, raw: raw, corrected: corrected, alternatives: options)
+        }
+        if activity == .training && !training.add(update) {
+            message = "Diga a frase inteira sem pausas longas e tente de novo."
+            return
         }
         message = ""
         if index + 1 < phrases.count {
             promptSince = ProcessInfo.processInfo.systemUptime
             index += 1
+        } else if activity == .training, let value = training.profile {
+            training = PersonalTraining()
+            saveProfile(value)
+            page = .profile
         } else if activity == .assessment {
             if let data = prefs.data(forKey: scoreKey) {
                 previousScore = try? JSONDecoder().decode(ReadingTest.Summary.self, from: data)
             }
-            if let data = try? JSONEncoder().encode(test.summary) { prefs.set(data, forKey: scoreKey) }
+            var summary = test.summary
+            summary.personalized = hasContext ? profile?.enabled == true : nil
+            if let data = try? JSONEncoder().encode(summary) { prefs.set(data, forKey: scoreKey) }
             page = .report
         } else if let value = calibration.threshold {
             prefs.set(value, forKey: LipCalibration.key)
@@ -509,6 +574,7 @@ final class PracticeSession: ObservableObject {
     func dispose() {
         guard !disposed else { return }
         disposed = true
+        training = PersonalTraining()
         cancelTake()
         recorder.cancel()
         upload?.cancel()

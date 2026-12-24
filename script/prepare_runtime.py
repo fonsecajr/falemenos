@@ -156,15 +156,18 @@ def defer_plotting(packages):
                            .replace("  plt.figure(", "  " + statement + "\n  plt.figure("))
 
 
-def assemble(build, output):
-    pyroot = build / "python"
+def copy_interpreter(pyroot, output):
     libs = output / "lib/python3.12"
     (output / "bin").mkdir(parents=True)
     shutil.copyfile(pyroot / "bin/python3.12", output / "bin/python3")
     copy_tree(pyroot / "lib/python3.12", libs, lambda p: excluded(p) or p.parts[0] in {
         "site-packages", "ensurepip", "venv", "idlelib", "turtledemo", "tkinter"
     } or p.name.startswith(("_tkinter.", "_xxtestfuzz.", "config-3.12")))
-    packages = libs / "site-packages"
+    return libs / "site-packages"
+
+
+def assemble(build, output):
+    packages = copy_interpreter(build / "python", output)
     copy_tree(build / "package-staging", packages, lambda p: excluded(p)
               or p.parts[0] in {"bin", "cv2"} or p.parts[0].startswith("opencv_contrib_python-")
               or str(p) in {"torch/include", "torch/share", "torch/bin/protoc",
@@ -243,6 +246,7 @@ def audit(output):
             ("name /System/Library/", "name /usr/lib/", "name /DLC/")):
             raise RuntimeError(f"Unexpected absolute dependency in {current}: {line}")
     print(f"Assembled {len(binaries)} native components", flush=True)
+    return binaries
 
 
 def main():

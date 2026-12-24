@@ -38,8 +38,8 @@ final class ModelSetupTests: XCTestCase {
     }
 
     func testPermissionActionOnlyRequestsTheNextMissingPermission() {
-        XCTAssertEqual(SetupAccess(needsAccessibility: true, camera: .notDetermined).action, "Abrir Ajustes de Acessibilidade")
-        XCTAssertEqual(SetupAccess(needsAccessibility: true, camera: .authorized).action, "Abrir Ajustes de Acessibilidade")
+        XCTAssertEqual(SetupAccess(needsAccessibility: true, camera: .notDetermined).action, "Abrir Privacidade e Segurança")
+        XCTAssertEqual(SetupAccess(needsAccessibility: true, camera: .authorized).action, "Abrir Privacidade e Segurança")
         XCTAssertEqual(SetupAccess(needsAccessibility: false, camera: .notDetermined).action, "Permitir acesso à câmera")
         XCTAssertEqual(SetupAccess(needsAccessibility: false, camera: .denied).action, "Abrir ajustes da câmera")
         XCTAssertEqual(SetupAccess(needsAccessibility: false, camera: .authorized).step, .ready)
@@ -49,7 +49,12 @@ final class ModelSetupTests: XCTestCase {
         for camera in [AVAuthorizationStatus.notDetermined, .denied, .authorized] {
             let first = SetupAccess(needsAccessibility: true, camera: camera,
                                     needsInputMonitoring: true, needsShortcutRetry: true)
-            XCTAssertEqual(first.pane, "Acessibilidade")
+            XCTAssertEqual(SetupAccess.privacySection, "Privacidade e Segurança")
+            if #available(macOS 27, *) {
+                XCTAssertEqual(first.pane, "Controle do Dispositivo e Acesso a Dados")
+            } else {
+                XCTAssertEqual(first.pane, "Acessibilidade")
+            }
             let input = SetupAccess(needsAccessibility: false, camera: camera,
                                     needsInputMonitoring: true, needsShortcutRetry: true)
             XCTAssertEqual(input.pane, "Monitoração de Entrada")

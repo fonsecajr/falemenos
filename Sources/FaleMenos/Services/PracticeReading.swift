@@ -21,6 +21,9 @@ final class PracticeReading {
 struct PracticeReadingResult {
     private var phrases: [Int: String] = [:]
     private var suggestions: [Int: String] = [:]
+    private var alternatives: [Int: [String]] = [:]
+    private var update: [Float]?
+    var trainingUpdate: [Float]? { complete && finalized.count == 1 ? update : nil }
     private var finalized: Set<Int> = []
     private var boundary = false
     private(set) var endedPhrase = false
@@ -32,6 +35,13 @@ struct PracticeReadingResult {
     var corrected: String {
         phrases.keys.sorted().compactMap { suggestions[$0] ?? phrases[$0] }
             .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    // Each list describes a single decoded segment. Never compare a fragment
+    // with an entire reference sentence when a pause split the take.
+    var assessmentOptions: [String]? {
+        guard complete, phrases.count == 1, let id = phrases.keys.first else { return nil }
+        return alternatives[id]
     }
 
     // Playground displays the last 108 characters. Include extra context for
@@ -60,6 +70,8 @@ struct PracticeReadingResult {
             if event.event == "final" {
                 finalized.insert(id)
                 suggestions[id] = event.suggestion
+                alternatives[id] = event.alternatives
+                update = event.update
             }
             // A missing draft preserves the previous preview. A blank final
             // explicitly retracts it, including weak motion with no words.

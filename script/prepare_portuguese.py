@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "Engine"))
 sys.path.insert(0, str(ROOT / "script"))
 from build_vocabulary import normalise
 from flanchors import anchors, interpolate
-from flcrops import CropParams, face_crops, lip_crops
+from flcrops import CropParams, face_crops, lip_crops, aligned_mouth, _smoothed
 
 FPS = 25
 MIN_FRAMES, MAX_FRAMES = 12, 490  # Half a second, and where the live capture ends
@@ -72,7 +72,7 @@ def segment(video: Path, start: float, end: float | None) -> list[np.ndarray]:
     return [frames[min(j, len(frames) - 1)][1] for j in picks]
 
 
-def crops(frames: list[np.ndarray], detect, params: CropParams) -> tuple[np.ndarray, np.ndarray, str | None]:
+def crops(frames: list[np.ndarray], detect, params: CropParams, *, vsr_crop=False) -> tuple[np.ndarray, np.ndarray, str | None]:
     """Aligned mouth and face crops, or the reason the clip cannot train the reader."""
     marks = []
     for index, frame in enumerate(frames):
@@ -87,7 +87,12 @@ def crops(frames: list[np.ndarray], detect, params: CropParams) -> tuple[np.ndar
         return None, None, "without a steady face"
     marks = interpolate(marks)
     gray = [cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames]
-    return lip_crops(gray, marks, params), face_crops(gray, marks, params), None
+    if vsr_crop:
+        lips = np.stack([aligned_mouth(frame, _smoothed(marks, i, params.smoothing_window), params.lip_reference)
+                         for i, frame in enumerate(gray)])
+    else:
+        lips = lip_crops(gray, marks, params)
+    return lips, face_crops(gray, marks, params), None
 
 
 def write(path: Path, frames: np.ndarray) -> None:
@@ -141,7 +146,7 @@ def split(rows: list[dict], holdout: float, seed: int) -> tuple[list[dict], list
     return rows[cut:], rows[:cut]
 
 
-def prepare(rows: list[dict], out: Path, detect, params: CropParams) -> tuple[list, Counter]:
+def prepare(rows: list[dict], out: Path, detect, params: CropParams, *, vsr_crop=False) -> tuple[list, Counter]:
     """Write the crops of every usable clip. Returns the kept rows and why the others were skipped."""
     kept, skipped = [], Counter()
     for row in rows:
@@ -149,7 +154,7 @@ def prepare(rows: list[dict], out: Path, detect, params: CropParams) -> tuple[li
         if not MIN_FRAMES <= len(frames) <= MAX_FRAMES:
             skipped["longer than 19 seconds" if len(frames) > MAX_FRAMES else "shorter than half a second"] += 1
             continue
-        lip, face, reason = crops(frames, detect, params)
+        lip, face, reason = crops(frames, detect, params, vsr_crop=vsr_crop)
         if reason:
             skipped[reason] += 1
             continue
@@ -176,6 +181,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True, help="Dataset folder to create")
     ap.add_argument("--holdout", type=float, default=0.05, help="Share of the clips held out for validation")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--vsr-crop", action="store_true", help="Use the live VSR-PT mouth transform for evaluation")
     args = ap.parse_args()
     if not 0 < args.holdout < 1:
         ap.error("--holdout is a share between 0 and 1")
@@ -187,7 +193,7 @@ def main():
     for name, part in zip(("train", "valid"), split(read_manifest(args.manifest), args.holdout, args.seed)):
         if not part:
             raise SystemExit(f"Nothing left for {name}. Lower --holdout or add clips.")
-        kept, skipped = prepare(part, args.out, tracker.detect, params)
+        kept, skipped = prepare(part, args.out, tracker.detect, params, vsr_crop=args.vsr_crop)
         save(args.out, name, kept)
         report = ", ".join(f"{count} {why}" for why, count in sorted(skipped.items()))
         print(f"{name}: kept {len(kept)} clips" + (f"; skipped {report}" if report else ""))

@@ -6,6 +6,8 @@ struct ReaderEvent: Decodable {
     var text: String?
     var model: String?
     var suggestion: String?
+    var alternatives: [String]?
+    var update: [Float]?
     var found: Bool?
     var active: Bool?
     var motion: Double?
@@ -126,6 +128,9 @@ final class Reader {
         if Self.bundledLanguage.hasPrefix("pt") {
             applyCalibration(LipCalibration.threshold(in: .standard))
         }
+        if Self.bundledLanguage == "pt", let profile = PersonalProfile.load(), profile.enabled {
+            applyProfile(profile)
+        }
         let out = sink.fileHandleForReading
         rx.async { [weak self] in
             var buffer = Data()
@@ -191,9 +196,11 @@ final class Reader {
         }
     }
 
-    func beginPractice(_ receive: @escaping (ReaderEvent) -> Void) -> PracticeReading {
+    func beginPractice(assessment: Bool = false, trainingPrompt: String? = nil,
+                       _ receive: @escaping (ReaderEvent) -> Void) -> PracticeReading {
         let reading = PracticeReading(reader: self)
-        reset(to: reading, receive: receive)
+        reset(to: reading, receive: receive, assessment: assessment,
+              trainingPrompt: assessment ? nil : trainingPrompt)
         return reading
     }
 
@@ -211,7 +218,7 @@ final class Reader {
     }
 
     private func reset(to reading: PracticeReading? = nil, receive: ((ReaderEvent) -> Void)? = nil,
-                       cleanup: Bool = false) {
+                       cleanup: Bool = false, assessment: Bool = false, trainingPrompt: String? = nil) {
         formatting = nil
         lastPreview = nil
         outstandingResets += 1
@@ -220,8 +227,27 @@ final class Reader {
         admission.withLock {
             practice = reading
             finishingPractice = false
-            tx.async { self.write(1, Data()) }
+            tx.async {
+                if let trainingPrompt {
+                    self.writeValue(9, trainingPrompt)
+                } else {
+                    self.write(assessment ? 3 : 1, Data())
+                }
+            }
         }
+    }
+
+    func applyProfile(_ profile: PersonalProfile?) {
+        let values = profile?.enabled == true ? profile?.delta ?? [] : []
+        guard values.isEmpty || PersonalProfile.valid(values) else { return }
+        tx.async { self.writeValue(10, values) }
+    }
+
+    private func writeValue<T: Encodable>(_ opcode: UInt32, _ value: T) {
+        guard let data = try? JSONEncoder().encode(value), data.count <= 32768 else { return }
+        var bytes = withUnsafeBytes(of: UInt32(data.count).bigEndian) { Data($0) }
+        bytes.append(data)
+        write(opcode, bytes)
     }
 
     func frame(_ data: Data, timestampUS: UInt64? = nil, onset: Bool = false, from reading: PracticeReading? = nil) {

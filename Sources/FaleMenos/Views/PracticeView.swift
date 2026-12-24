@@ -3,6 +3,7 @@ import SwiftUI
 struct PracticeView: View {
     @ObservedObject var session: PracticeSession
     @State private var selectedAttempt = 0
+    @State private var confirmingDeletion = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     private let secondary = Color(white: 0.73)
     private let muted = Color(white: 0.62)
@@ -22,6 +23,7 @@ struct PracticeView: View {
             case .transfer: transfer
             case .calibrated: calibrated
             case .report: report
+            case .profile: profileSettings
             }
         }
         .font(.system(size: 14))
@@ -61,7 +63,13 @@ struct PracticeView: View {
                         Text(session.calibrated ? "Calibração pessoal ativa" : "Sensibilidade padrão")
                         if session.calibrated {
                             Button("Restaurar padrão", action: session.resetCalibration)
-                                .buttonStyle(.link).disabled(session.busy)
+                                .buttonStyle(.bordered).disabled(session.busy)
+                        }
+                        if session.hasContext {
+                            Divider().frame(height: 14)
+                            Button(session.profile?.enabled == true ? "Perfil pessoal ativo" : "Treino pessoal",
+                                   action: session.showProfile)
+                                .buttonStyle(.bordered).disabled(session.busy)
                         }
                     }.font(.system(size: 13)).foregroundStyle(secondary)
                 }
@@ -184,6 +192,44 @@ struct PracticeView: View {
         }
     }
 
+    private var profileSettings: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "person.crop.circle").font(.system(size: 42, weight: .light))
+            Text("Treino pessoal").font(.system(size: 28, weight: .semibold))
+            Text("Diga seis frases para ajustar a leitura aos seus movimentos. O treino é experimental e pode aumentar os erros.")
+                .frame(width: 460).lineSpacing(3)
+            VStack(alignment: .leading, spacing: 12) {
+                Label("A câmera só é usada enquanto você segura a Option direita.", systemImage: "camera")
+                Label("Só o perfil numérico fica neste Mac. Nenhum vídeo é salvo ou enviado.", systemImage: "lock")
+                Label("Ao concluir, o novo perfil substitui o anterior. Você pode desativá-lo ou apagá-lo.", systemImage: "arrow.counterclockwise")
+            }.font(.system(size: 13)).multilineTextAlignment(.leading).frame(width: 440)
+                .padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+            if let profile = session.profile {
+                HStack(spacing: 16) {
+                    Text(profile.enabled ? "Perfil ativo" : "Perfil desativado").foregroundStyle(secondary)
+                    Button(profile.enabled ? "Desativar" : "Ativar", action: session.toggleProfile)
+                    Button("Apagar perfil") { confirmingDeletion = true }
+                        .alert("Apagar o perfil pessoal?", isPresented: $confirmingDeletion) {
+                            Button("Cancelar", role: .cancel) {}
+                            Button("Apagar", role: .destructive, action: session.deleteProfile)
+                        } message: { Text("Para recuperá-lo, você precisará fazer o treino de novo.") }
+                }.buttonStyle(.bordered)
+            }
+            Text(session.message).font(.system(size: 13)).foregroundStyle(secondary).frame(height: 18)
+            HStack(spacing: 18) {
+                Button("Voltar", action: session.returnToPlayground).buttonStyle(.plain)
+                Button("Medir precisão") {
+                    selectedAttempt = 0
+                    session.returnToPlayground()
+                    session.start(.assessment)
+                }.buttonStyle(.bordered)
+                Button(session.profile == nil ? "Treinar e ativar" : "Treinar e substituir") {
+                    session.start(.training)
+                }.buttonStyle(PracticeButton())
+            }
+        }
+    }
+
     private var calibrated: some View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.circle").font(.system(size: 48))
@@ -206,7 +252,11 @@ struct PracticeView: View {
             Text(score.wer).font(.system(size: 32, weight: .semibold)).monospacedDigit()
             Text("\(score.edits) erros em \(score.words) palavras · \(score.exact)/6 frases exatas")
                 .font(.system(size: 12))
-            if let previous { Text("Teste anterior · \(previous.wer)").font(.caption).foregroundStyle(secondary) }
+            if let previous {
+                let mode = session.previousScore?.personalized.map { $0 ? "com perfil" : "sem perfil" }
+                Text(["Anterior", mode, previous.wer].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(secondary)
+            }
         }.frame(width: 273)
     }
 
@@ -251,17 +301,25 @@ struct PracticeView: View {
                         comparison("Frase", attempt.prompt)
                         comparison("Leitura", attempt.raw.isEmpty ? "Nenhuma palavra reconhecida" : attempt.raw)
                         if session.hasContext {
-                            comparison("Correção", attempt.raw == attempt.corrected ? "Sem alteração" : attempt.corrected)
+                            comparison("Correção", attempt.correctionDetail)
                         }
                     }
                     .padding(18).frame(width: 540, alignment: .leading)
                     .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
                 }
             }.frame(height: 228)
-            Text("As frases são descartadas ao sair do resultado.")
+            let mode = session.hasContext ? (session.profile?.enabled == true ? "Com perfil · " : "Sem perfil · ") : ""
+            Text(mode + "As frases são descartadas ao sair do resultado.")
                 .font(.caption).foregroundStyle(secondary)
             HStack(spacing: 22) {
                 Button("Voltar ao teste livre") { selectedAttempt = 0; session.returnToPlayground() }.buttonStyle(.plain)
+                if session.hasContext {
+                    Button("Treino pessoal") {
+                        selectedAttempt = 0
+                        session.returnToPlayground()
+                        session.showProfile()
+                    }.buttonStyle(.bordered)
+                }
                 Button("Concluído") { session.onClose?() }.buttonStyle(PracticeButton())
             }
         }.padding(.vertical, 30)

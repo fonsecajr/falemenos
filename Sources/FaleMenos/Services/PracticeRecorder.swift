@@ -142,7 +142,7 @@ final class PracticeRecorder {
             notify(id) { $0.onPose?(pose) }
         } catch let issue as PracticeIssue {
             previous = nil
-            if issue == .noFace || issue == .position {
+            if issue == .noFace || issue == .position || issue == .tooFar || issue == .turned {
                 tracking(issue, id: id)
                 if let last = lastTrackedPTS, pts > last, pts - last > 180_000 {
                     fail(.trackingLost, id: id)
@@ -181,13 +181,15 @@ final class PracticeRecorder {
 }
 
 enum PracticeIssue: LocalizedError {
-    case noFace, multiple, position, tooShort, trackingLost, movement, frameRate, encoder
+    case noFace, multiple, position, tooFar, turned, tooShort, trackingLost, movement, frameRate, encoder
 
     var errorDescription: String? {
         switch self {
         case .noFace: return "Olhe para a câmera em um lugar bem iluminado e tente de novo."
         case .multiple: return "Mantenha apenas uma pessoa no enquadramento."
-        case .position: return "Aproxime-se e centralize seu rosto."
+        case .position: return "Centralize o rosto e deixe espaço em volta da boca."
+        case .tooFar: return "Aproxime o rosto da câmera para que os lábios fiquem mais visíveis."
+        case .turned: return "Olhe de frente para a câmera e mantenha a cabeça reta."
         case .tooShort: return "Mantenha pressionada durante toda a frase e então solte."
         case .trackingLost: return "Mantenha sua boca no enquadramento durante toda a frase."
         case .movement: return "Não percebemos o movimento. Tente pronunciar as palavras bem baixinho."
@@ -227,8 +229,9 @@ private struct MouthCrop {
         let dx = eyes[1].midX - eyes[0].midX
         let dy = eyes[1].midY - eyes[0].midY
         let span = hypot(dx, dy)
-        guard span.isFinite, dx >= 54, lips.width >= 32, lips.width < 1.4 * span,
-              abs(atan2(dy, dx)) < 0.5, abs(face.yaw?.doubleValue ?? 0) < 0.62 else { throw PracticeIssue.position }
+        guard span.isFinite, lips.width < 1.4 * span else { throw PracticeIssue.position }
+        guard abs(atan2(dy, dx)) < 0.5, abs(face.yaw?.doubleValue ?? 0) < 0.62 else { throw PracticeIssue.turned }
+        guard dx >= 54, lips.width >= 32 else { throw PracticeIssue.tooFar }
 
         // Anchor scale to eye spacing, never the changing shape of the lips.
         // Bound lag so a quick head movement cannot expose another facial region.

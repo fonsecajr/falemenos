@@ -33,6 +33,11 @@ passou pelos filtros. A correção considera apenas hipóteses próximas do mode
 palavra e têm apoio nas sequências de duas e três palavras do Common Voice. O script
 `script/build_context_pt.py` reproduz essas contagens. Este teste não demonstrou ganho de precisão.
 
+Em 33 dos 40 clipes, o leitor gerou pelo menos uma alternativa próxima. Em 14, alguma delas
+tinha menos erros. Mesmo escolhendo sempre a melhor com a transcrição em mãos, ainda restariam
+229 erros em 423 palavras (54,14% de WER) e apenas um clipe exato. Esse é o limite teórico
+desse conjunto de opções, medido depois da leitura. O ditado não tem acesso à transcrição.
+
 Para repetir a comparação sobre os recortes preparados na seção 4, use o comando abaixo.
 O nome `train` se refere à divisão usada no piloto do FLARE. O VSR-PT não foi ajustado nesses clipes.
 
@@ -55,6 +60,75 @@ Os leitores foram avaliados em falantes e trechos diferentes. Os resultados não
 dois modelos nem estimar o desempenho na câmera. A calibração do app ajusta o limite de movimento
 para detectar fala, que não é usado na avaliação de recortes prontos. Para medir no seu Mac,
 use **Medir precisão** conforme o [guia de calibração](../README.md#calibração-e-precisão).
+
+## Enquadramento, perfil pessoal e modelo de linguagem
+
+O [artigo do MultiVSR, tabela III](https://www.robots.ox.ac.uk/~vgg/publications/2025/Prajwal25/prajwal25.pdf)
+relata WER de 45,25% em português no mTEDx após ajuste, contra 47,89% de Yeo e colaboradores.
+O [código de inferência](https://github.com/Sindhu-Hegde/multivsr/tree/af28d8c4b687ee7e41942732eb240e0cdfff3ccd)
+usa dois arquivos que somam 4,45 GB e outro processamento de vídeo. Esse resultado publicado
+não mede o desempenho do pacote público na câmera do Mac. O MultiVSR ainda não foi executado no app.
+A [análise do pacote e do vídeo em português](#viabilidade-do-multivsr-no-mac) separa o tamanho
+do download da memória necessária para inferência.
+O [LMD-VSR](https://github.com/JeongHun0716/lmd-vsr#pretrained-models) relata 69,3% para o sistema
+visual em português. O número de 37,4% da outra tabela corresponde ao componente LMDecoder.
+
+Com o VSR-PT, medimos o efeito do tamanho da região central na mesma sequência de 40 clipes
+de Freddie. O modelo sempre recebe 88 × 88 pixels. Os outros tamanhos são redimensionados.
+
+| Região | Erros em 423 palavras | WER |
+| --- | --- | --- |
+| 76 × 76 | 261 | 61,70% |
+| 88 × 88 (padrão) | 247 | 58,39% |
+| 96 × 96 | 249 | 58,87% |
+
+Uma tentativa de centralizar a boca em meio pixel, refazendo os recortes a partir do vídeo,
+resultou em 256 erros. Mantivemos o arredondamento original. A captura VSR-PT agora transforma
+apenas a região dos lábios, replica os pixels na borda da imagem e dispensa a segunda imagem
+do rosto usada pelo FLARE. Os avisos na prática distinguem distância, ângulo e posição.
+
+**Treino pessoal.** Com consentimento, o app envia cada uma de seis frases de treino ao processo
+local. Para cada exemplo, `Engine/personal_pt.py` segmenta o texto com o dicionário do VSR-PT,
+calcula a perda CTC e dá um passo de gradiente nos ganhos de 768 canais do encoder congelado.
+Cada ajuste fica limitado a ±15%. O app guarda a média dos seis ajustes e o estado de ativação
+em um diretório privado. As tentativas parciais ficam em memória. Sem perfil ativo, o encoder
+usa os valores originais. A avaliação usa outras frases e não fornece o texto esperado ao leitor.
+
+No ensaio com os primeiros seis clipes de Freddie para treino e os 34 restantes para medição,
+foram 216 erros em 375 palavras sem perfil (57,60%) e 217 com perfil (57,87%). Quatro clipes
+melhoraram e dois pioraram. O teste tem um único falante e **não demonstra ganho geral**.
+
+**Modelo de linguagem.** O experimento de `script/language_pt.py` estima probabilidades de
+sequências de um a cinco caracteres a partir do [texto em português do Common Voice](https://github.com/common-voice/common-voice/blob/5a4c810093f785121d45fe2f6c6b034042a1b1b4/server/data/pt/sentence-collector.txt).
+Ele reordena as opções próximas, com uma penalidade pela diferença de pontuação visual.
+No recorte de 88 pixels houve oito alterações, duas melhores, uma pior e cinco empates.
+Os erros passaram de 247 para 246 em 423 palavras (58,16%). O ganho de uma palavra é insuficiente
+para ativar esse modelo no ditado. A opção do menu continua usando o corretor conservador.
+
+**Verificação com o recorte final.** Reprocessamos o vídeo com a transformação direta do app,
+preservando a ordem, a duração e as transcrições dos 40 clipes. Com o perfil desligado, houve
+235 erros em 423 palavras (55,56%) na leitura visual. Com o modelo de caracteres, foram 233
+(55,08%). Das sete alterações, duas melhoraram a frase, duas pioraram e três empataram.
+O primeiro conjunto tinha 247 erros antes da correção. A nova passagem também refez o rastreamento
+e a compressão. A diferença observada nesses clipes de uma pessoa não isola o efeito do recorte
+nem prevê o desempenho de outro falante na câmera.
+
+Para repetir os ensaios, use a mesma ordem dos clipes e mantenha o corpus de texto separado das
+transcrições de avaliação. A opção `--personal` reserva os seis primeiros exemplos para o ajuste
+e descarta o perfil ao sair. Use clipes de um mesmo falante para avaliar personalização.
+
+```sh
+for side in 76 88 96; do
+  python3.12 script/evaluate_context_pt.py --data data --split train --crop-size "$side"
+done
+python3.12 script/evaluate_context_pt.py --data data --split train --personal
+python3.12 script/evaluate_context_pt.py --data data --split train --lm-corpus pt.txt
+
+# Para verificar o recorte do app, regenere em outra pasta a partir dos vídeos.
+python3.12 script/prepare_portuguese.py --manifest clips.jsonl --flare .build/flare-large-mit \
+  --out data-vsr --holdout 0.01 --vsr-crop
+python3.12 script/evaluate_context_pt.py --data data-vsr --split train --lm-corpus pt.txt
+```
 
 As seções seguintes descrevem o caminho alternativo com FLARE.
 
@@ -259,3 +333,35 @@ porque são inaudíveis nos lábios, mas negação, ordem e repetição de palav
 - Leitura labial para idiomas com poucos recursos: [Yeo e outros, arXiv 2309.08535](https://arxiv.org/abs/2309.08535)
 - Pontuação: [1-800-BAD-CODE/punctuation_fullstop_truecase_romance](https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_romance)
 - Visemas do português: de Barros, Freire e Deep, *JASA* 112 (2002), doi 10.1121/1.4779281
+
+## Viabilidade do MultiVSR no Mac
+
+Examinei o [código da revisão af28d8c](https://github.com/Sindhu-Hegde/multivsr/tree/af28d8c4b687ee7e41942732eb240e0cdfff3ccd)
+e o primeiro MiB de cada arquivo publicado pelos autores. A leitura dos metadados de `archive/data.pkl`
+com `pickletools.genops` permite contar os blocos de dados sem executar o pickle. A contagem considera
+cada armazenamento uma vez e exclui o estado dos otimizadores.
+
+| Arquivo | Download em bytes | Parte usada por `load_models` | Bytes dos tensores selecionados |
+| --- | ---: | --- | ---: |
+| [Transformer](https://www.robots.ox.ac.uk/~vgg/research/multivsr/model.pth) | 3.374.308.500 | 515 blocos de `state_dict` | 1.145.077.348 |
+| [Extrator VTP](https://www.robots.ox.ac.uk/~vgg/research/vtp-for-lip-reading/checkpoints/extended_train_data/feature_extractor.pth) | 1.079.529.003 | 111 blocos de `module.face_encoder` | 51.845.148 |
+
+Os tensores de inferência somam aproximadamente **1,20 GB**. Isso exclui ativações, cópias durante a
+carga, busca de sequências e memória do Python. O carregador original lê os arquivos completos.
+Num Mac com 8 GB, vale testar uma conversão separada que guarde só esses tensores antes de medir
+o pico de memória e a latência. Os 4,45 GB do download, por si sós, não descartam o modelo.
+
+No Mac, decodifiquei com OpenCV a [amostra portuguesa dos autores](https://github.com/Sindhu-Hegde/multivsr/blob/af28d8c4b687ee7e41942732eb240e0cdfff3ccd/samples/RGI2GUiiL6o-00003.mp4).
+São 147 quadros a 25 fps, de 524 × 524 pixels. Converti BGR para RGB, redimensionei para 160 × 160,
+recortei os 96 × 96 pixels centrais e normalizei para [0, 1]. O resultado tem forma
+`[1, 3, 147, 96, 96]` e ocupa 16.257.024 bytes em float32. A amostra já inclui o rosto rastreado.
+O recorte monocromático do VSR-PT não pode alimentar diretamente essa rede. A verificação cobre
+a entrada, sem transcrição ou medição de WER pelo MultiVSR.
+
+O [programa de referência](https://github.com/Sindhu-Hegde/multivsr/blob/af28d8c4b687ee7e41942732eb240e0cdfff3ccd/inference.py)
+aceita `--lang_id pt` e usa Decord. Há chamadas explícitas a CUDA também em
+[models.py](https://github.com/Sindhu-Hegde/multivsr/blob/af28d8c4b687ee7e41942732eb240e0cdfff3ccd/models.py).
+Para avaliar o leitor, isole suas dependências do app, valide primeiro em CPU com precisão completa
+e compare com MPS. Meça os dois leitores nos mesmos vídeos, com as mesmas referências e sem o
+perfil pessoal. Registre WER, latência depois de soltar a tecla e memória máxima. Até essa comparação
+e a confirmação dos termos de uso dos pesos, o FaleMenos mantém o VSR-PT.

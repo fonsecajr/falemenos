@@ -39,6 +39,25 @@ struct ReadingTest {
         let prompt: String
         let raw: String
         let corrected: String
+        let bestAlternativeErrors: Int?
+        let alternativeCount: Int?
+
+        var correctionDetail: String {
+            if raw != corrected { return corrected }
+            if raw.isEmpty { return "Sem texto para corrigir." }
+            let reference = ReadingTest.tokens(prompt)
+            let errors = ReadingTest.distance(reference, ReadingTest.tokens(raw))
+            if errors == 0 { return "A leitura já estava correta." }
+            guard let alternativeCount else { return "Sem alteração. Comparação indisponível." }
+            if alternativeCount == 0 { return "O leitor não gerou outra opção próxima." }
+            guard let bestAlternativeErrors, bestAlternativeErrors < errors else {
+                return "Nenhuma alternativa teve menos erros."
+            }
+            if bestAlternativeErrors == 0 { return "O corretor descartou uma opção exata." }
+            let difference = errors - bestAlternativeErrors
+            let reduction = difference == 1 ? "1 erro a menos" : "\(difference) erros a menos"
+            return "Outra opção tinha \(reduction). O corretor manteve a leitura."
+        }
     }
 
     struct Score: Codable, Equatable {
@@ -53,8 +72,13 @@ struct ReadingTest {
 
     private(set) var attempts: [Attempt] = []
 
-    mutating func record(prompt: String, raw: String, corrected: String) {
-        attempts.append(Attempt(prompt: prompt, raw: raw, corrected: corrected))
+    mutating func record(prompt: String, raw: String, corrected: String, alternatives: [String]? = nil) {
+        // Only inspect the reference after the decoder and reranker have finished.
+        // Neither the selected text nor the score depends on the alternatives.
+        let reference = Self.tokens(prompt)
+        let best = alternatives?.map { Self.distance(reference, Self.tokens($0)) }.min()
+        attempts.append(Attempt(prompt: prompt, raw: raw, corrected: corrected,
+                                bestAlternativeErrors: best, alternativeCount: alternatives?.count))
     }
 
     static func tokens(_ text: String) -> [Substring] {
@@ -90,6 +114,7 @@ struct ReadingTest {
     struct Summary: Codable {
         let raw: Score
         let corrected: Score
+        var personalized: Bool?
     }
 
     var summary: Summary { Summary(raw: score(corrected: false), corrected: score(corrected: true)) }

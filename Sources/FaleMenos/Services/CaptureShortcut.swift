@@ -80,7 +80,7 @@ final class CaptureShortcut: ObservableObject {
         let trusted = AXIsProcessTrusted()
         guard trusted || CGPreflightListenEventAccess() else {
             unregisterTap()
-            report("A tecla Option direita precisa de Acessibilidade")
+            report("Ative o FaleMenos em Privacidade e Segurança")
             return
         }
         guard !isRegistered || tapHasAccessibility != trusted else { report(nil); return }

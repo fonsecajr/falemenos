@@ -8,7 +8,7 @@ symlinks = {"Applications": "/Applications"}
 # Let Finder decide how to display .app. SetFile adds FinderInfo to the
 # signed bundle and causes strict signature verification to reject it.
 hide_extensions = []
-icon = str(bundle / "Contents/Resources/Speechless.icns")
+icon = str(bundle / "Contents/Resources/FaleMenos.icns")
 background = str(Path(defines["art"]) / "Install.png")
 window_rect = ((215, 155), (680, 414))
 icon_locations = {bundle.name: (184, 213), "Applications": (496, 213)}

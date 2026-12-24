@@ -148,11 +148,11 @@ def defer_plotting(packages):
     drawing = packages / "mediapipe/tasks/python/vision/drawing_utils.py"
     text = drawing.read_text()
     statement = "import matplotlib.pyplot as plt"
-    if "# Speechless: defer" in text:
+    if "# FaleMenos: defer" in text:
         return
     if text.count(statement) != 1 or text.count("  plt.figure(") != 1:
         raise RuntimeError("Check MediaPipe drawing imports before packaging")
-    drawing.write_text(text.replace(statement, "# Speechless: defer plotting imports until plot_landmarks is called.")
+    drawing.write_text(text.replace(statement, "# FaleMenos: defer plotting imports until plot_landmarks is called.")
                            .replace("  plt.figure(", "  " + statement + "\n  plt.figure("))
 
 
@@ -194,7 +194,7 @@ def copy_notices(build, output, packages):
     for name in ("flatbuffers", "safetensors", "sentencepiece"):
         dist = next(packages.glob(name + "-*.dist-info"))
         shutil.copyfile(cv / "LICENSE", dist / "LICENSE.txt")
-    lines = ["Speechless runtime dependencies", "",
+    lines = ["FaleMenos runtime dependencies", "",
              "CPython 3.12.16, python-build-standalone build 20261215 (Apple silicon)",
              "OpenCV 4.10.0, image-only build with libjpeg-turbo 3.0.3 and zlib 1.3.1",
              "This software is based in part on the work of the Independent JPEG Group.",
@@ -248,7 +248,7 @@ def audit(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="New runtime directory outside any signed bundle")
-    parser.add_argument("--cache", type=Path, default=Path.home() / "Library/Caches/SpeechlessBuild/3.12.16")
+    parser.add_argument("--cache", type=Path, default=Path.home() / "Library/Caches/FaleMenosBuild/3.12.16")
     parser.add_argument("--offline", action="store_true", help="Use already downloaded and verified artifacts")
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args()

@@ -36,8 +36,8 @@ def decode(model, enc, cancelled, beam=10) -> str:
     # Each layer sees the same video for every beam and every token.
     cross = [_kv(layer.encoder_attn, enc) for layer in d.layers]
     cache = [None] * len(d.layers)
-    tokens = torch.tensor([EOS], dtype=torch.long)
-    scores = torch.zeros(1)
+    tokens = torch.tensor([EOS], dtype=torch.long, device=weight.device)
+    scores = torch.zeros(1, device=weight.device)
     paths = [[]]
     finished = []
     limit = min(110, enc.shape[1] // 3 + 8)
@@ -79,11 +79,11 @@ def decode(model, enc, cancelled, beam=10) -> str:
 
         # A prefix can spawn multiple children. Reorder the self-attention
         # history by the chosen parent indices before appending new tokens.
-        order = torch.tensor(parents)
+        order = torch.tensor(parents, device=weight.device)
         cache = [tuple(a.index_select(0, order) for a in kv) for kv in cache]
         paths = [paths[parent] + [token] for parent, token in zip(parents, ids)]
-        tokens = torch.tensor(ids)
-        scores = torch.tensor(totals)
+        tokens = torch.tensor(ids, device=weight.device)
+        scores = torch.tensor(totals, device=weight.device)
     if cancelled():
         return ""
     best = max(finished, key=lambda item: item[0])[1] if finished else paths[0]

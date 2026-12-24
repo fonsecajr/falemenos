@@ -42,6 +42,34 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.launch.call_args_list, [call(engine.preview_worker), call(engine.final_worker)])
         self.assertEqual(self.decode.call_args.kwargs["beam"], 1)
         self.assertEqual(self.model.encode.call_count, 1)
+        # A manifest from before language packs is the English reader.
+        self.assertEqual((engine.language, engine.punctuation), ("en", live.ENGLISH))
+
+    def test_language_pack_names_its_punctuation_and_announces_its_language(self):
+        files = ["portuguese.model", "portuguese.onnx"]
+        self.manifest.write_text(json.dumps({"decoder": "small", "language": "pt-BR", "punctuation": files,
+                                             "preprocess": {"lip_reference": self.reference}}))
+        events = []
+        self.decode.side_effect = lambda *a, **kw: events.append("decoded")
+        self.emit.side_effect = lambda event, **fields: events.append((event, fields))
+        with (patch.object(live, "FaceTracker"), patch.object(live, "PunctuationWorker") as punctuation,
+              patch.object(live.sys, "stdin", buffer=BytesIO()), patch.object(live.os, "_exit")):
+            live.main()
+        punctuation.assert_called_once_with(live.emit, folder=self.manifest.parent, files=tuple(files), warm=True)
+        self.assertEqual(events, ["decoded", ("ready", {"language": "pt-BR"})])
+
+    def test_punctuation_files_stay_inside_the_pack_and_may_be_absent(self):
+        for files in ("english.onnx", ["../english.onnx", "english.model"], [""], ["a.model"],
+                      ["a.model", "b.onnx", "c"], 7):
+            self.manifest.write_text(json.dumps({"decoder": "small", "punctuation": files,
+                                                 "preprocess": {"lip_reference": self.reference}}))
+            with self.subTest(files=files), self.assertRaises(ValueError):
+                live.Engine()
+        self.load.assert_not_called()
+        self.launch.assert_not_called()
+        self.manifest.write_text(json.dumps({"decoder": "small", "punctuation": [],
+                                             "preprocess": {"lip_reference": self.reference}}))
+        self.assertEqual(live.Engine().punctuation, ())
 
     def test_missing_or_invalid_alignment_prevents_start(self):
         self.manifest.unlink()
@@ -65,7 +93,7 @@ class LiveTests(unittest.TestCase):
     def test_ready_follows_successful_warmup(self):
         events = []
         self.decode.side_effect = lambda *a, **kw: events.append("decoded")
-        self.emit.side_effect = events.append
+        self.emit.side_effect = lambda event, **fields: events.append(event)
         with (patch.object(live, "FaceTracker"), patch.object(live, "PunctuationWorker"),
               patch.object(live.sys, "stdin", buffer=BytesIO()), patch.object(live.os, "_exit")):
             live.main()
@@ -88,7 +116,8 @@ class LiveTests(unittest.TestCase):
                 live.main()
                 tracker.assert_called_once_with(self.manifest.parent / "landmarks.task")
                 self.load.assert_called_with(self.manifest.parent, device="cpu")
-                punctuation.assert_called_once_with(live.emit, folder=self.manifest.parent, warm=preference != "0")
+                punctuation.assert_called_once_with(live.emit, folder=self.manifest.parent,
+                                                    files=live.ENGLISH, warm=preference != "0")
 
     def test_unusable_decoder_never_announces_ready(self):
         self.decode.side_effect = RuntimeError("bad incremental decoder")

@@ -35,7 +35,7 @@ def sign_runtime(root, identity):
     def sign(item):
         i,f=item
         path = f.relative_to(root).as_posix()
-        identifier = 'dev.ajt.speechless.runtime.' + hashlib.sha256(path.encode()).hexdigest()[:20]
+        identifier = 'com.github.fonsecajr.falemenos.runtime.' + hashlib.sha256(path.encode()).hexdigest()[:20]
         cmd = ["/usr/bin/codesign","--force","--options","runtime","--timestamp",
                "--identifier",identifier,"--sign",identity,str(f)]
         for attempt in range(0 if "--verify" in sys.argv else 3):

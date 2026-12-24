@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-	<key>endpoint</key>
-	<string>https://intake-production-58547495.up.railway.app/v1/practice</string>
-</dict>
+<!-- No endpoint: sharing is off and Practice stays on this Mac. The upstream
+     Speechless intake only accepts its own English corpus, so do not add it
+     here. To collect clips on your own server, add an https "endpoint" string
+     ending in /v1/practice. -->
+<dict/>
 </plist>

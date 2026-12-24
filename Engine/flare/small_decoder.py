@@ -25,7 +25,7 @@ class _Attention(nn.Module):
         self.v_proj = nn.Linear(dim, dim)
         self.out_proj = nn.Linear(dim, dim)
 
-    def forward(self, q, kv, causal: bool) -> torch.Tensor:
+    def forward(self, q, kv, causal: bool, mask: torch.Tensor | None = None) -> torch.Tensor:
         b, tq, d = q.shape
         tk = kv.shape[1]
         h = self.heads
@@ -33,8 +33,15 @@ class _Attention(nn.Module):
         def split(x, t):
             return x.view(b, t, h, d // h).transpose(1, 2)
 
+        allowed = None
+        if mask is not None:
+            # B×Tk, True on padded positions that no query may attend to.
+            allowed = ~mask[:, None, None, :]
+            if causal:
+                allowed = allowed & torch.ones(tq, tk, dtype=torch.bool, device=q.device).tril()
+                causal = False
         out = F.scaled_dot_product_attention(split(self.q_proj(q), tq), split(self.k_proj(kv), tk),
-                                             split(self.v_proj(kv), tk), is_causal=causal)
+                                             split(self.v_proj(kv), tk), attn_mask=allowed, is_causal=causal)
         return self.out_proj(out.transpose(1, 2).reshape(b, tq, d))
 
 
@@ -49,9 +56,9 @@ class _Layer(nn.Module):
         self.fc2 = nn.Linear(ffn, dim)
         self.final_layer_norm = nn.LayerNorm(dim)
 
-    def forward(self, x, enc):
-        x = x + self.self_attn(self.self_attn_layer_norm(x), self.self_attn_layer_norm(x), causal=True)
-        x = x + self.encoder_attn(self.encoder_attn_layer_norm(x), enc, causal=False)
+    def forward(self, x, enc, enc_mask: torch.Tensor | None = None, pad: torch.Tensor | None = None):
+        x = x + self.self_attn(self.self_attn_layer_norm(x), self.self_attn_layer_norm(x), causal=True, mask=pad)
+        x = x + self.encoder_attn(self.encoder_attn_layer_norm(x), enc, causal=False, mask=enc_mask)
         return x + self.fc2(F.relu(self.fc1(self.final_layer_norm(x))))
 
 
@@ -74,12 +81,17 @@ class SmallDecoder(nn.Module):
         self.layer_norm = nn.LayerNorm(dim)
         self.register_buffer("positions", _sinusoids(max_positions + PAD + 1, dim, PAD), persistent=False)
 
-    def forward(self, tokens: torch.Tensor, enc: torch.Tensor) -> torch.Tensor:
-        """tokens: B×L, enc: B×T×D. Returns log-probabilities B×L×vocab."""
+    def forward(self, tokens: torch.Tensor, enc: torch.Tensor,
+                padding: torch.Tensor | None = None, enc_padding: torch.Tensor | None = None) -> torch.Tensor:
+        """tokens: B×L, enc: B×T×D. Returns log-probabilities B×L×vocab.
+
+        The optional masks mark PAD tokens and padded encoder frames of a
+        training batch. Decoding passes none.
+        """
         pos = torch.arange(tokens.shape[1], device=tokens.device) + PAD + 1
         x = self.embed_tokens(tokens) + self.positions[pos].to(enc.dtype)
         for layer in self.layers:
-            x = layer(x, enc)
+            x = layer(x, enc, enc_padding, padding)
         x = self.layer_norm(x)
         return F.log_softmax(F.linear(x, self.embed_tokens.weight).float(), dim=-1)
 

@@ -8,33 +8,33 @@ stage="${SPEECHLESS_STAGE:?Supply a fresh, absolute staging directory outside th
   echo "Use a staging directory outside Applications and this source tree." >&2
   exit 2
 }
-app="$stage/Speechless.app"
+app="$stage/FaleMenos.app"
 version="${SPEECHLESS_RELEASE_VERSION:-}"
 if [[ -e "$app/Contents/Info.plist" ]]; then
-  version="$(plutil -extract SpeechlessDisplayVersion raw "$app/Contents/Info.plist")"
+  version="$(plutil -extract FaleMenosDisplayVersion raw "$app/Contents/Info.plist")"
 fi
 if [[ "${1:-}" != assemble && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-research-preview)?$ ]]; then
   echo "Select a build stage or set SPEECHLESS_RELEASE_VERSION to the version of the signed DMG." >&2
   exit 2
 fi
-dmg="$stage/Speechless-$version-arm64.dmg"
-profile="${SPEECHLESS_NOTARY_PROFILE:-Speechless}"
+dmg="$stage/FaleMenos-$version-arm64.dmg"
+profile="${SPEECHLESS_NOTARY_PROFILE:-FaleMenos}"
 mkdir -p "$stage"
 sign() {
   codesign --force --options runtime --timestamp --sign "${SPEECHLESS_SIGN_IDENTITY:?Developer ID Application fingerprint is required}" "$@"
 }
 check_image() (
   set -e
-  mountpoint="$(mktemp -d /private/tmp/Speechless-check.XXXXXXXX)"
+  mountpoint="$(mktemp -d /private/tmp/FaleMenos-check.XXXXXXXX)"
   hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
   trap 'hdiutil detach "$mountpoint" && rmdir "$mountpoint"' EXIT
   [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
-  [[ "$(plutil -extract SpeechlessDisplayVersion raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "$version" ]]
-  [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
-  codesign --verify --deep --strict "$mountpoint/Speechless.app"
-  python3 -B script/verify_camera.py "$mountpoint/Speechless.app"
+  [[ "$(plutil -extract FaleMenosDisplayVersion raw "$mountpoint/FaleMenos.app/Contents/Info.plist")" == "$version" ]]
+  [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/FaleMenos.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
+  codesign --verify --deep --strict "$mountpoint/FaleMenos.app"
+  python3 -B script/verify_camera.py "$mountpoint/FaleMenos.app"
   if [[ "$1" == notarized ]]; then
-    spctl --assess --type execute --verbose=2 "$mountpoint/Speechless.app"
+    spctl --assess --type execute --verbose=2 "$mountpoint/FaleMenos.app"
   fi
 )
 case "${1:-}" in
@@ -47,8 +47,8 @@ case "${1:-}" in
     python3 -B - "$resources/Practice.plist" <<'PY'
 import plistlib, pathlib, sys
 settings = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
-if settings != {"endpoint": "https://intake-production-58547495.up.railway.app/v1/practice"}:
-    raise SystemExit("Release configuration must contain only the public training endpoint")
+if set(settings) - {"endpoint"} or str(settings.get("endpoint", "")).startswith("https://intake-production-"):
+    raise SystemExit("This fork must not share practice clips with the upstream Speechless intake")
 PY
     ditto "$runtime" "$resources/Runtime"
     if [[ "${SPEECHLESS_PRE_SIGNED:-0}" == 1 ]];then
@@ -64,7 +64,7 @@ PY
       done
     } > "$resources/Acknowledgements.txt"
     plutil -lint "$app/Contents/Info.plist"
-    sign --entitlements Resources/Speechless.entitlements "$app"
+    sign --entitlements Resources/FaleMenos.entitlements "$app"
     python3 -B script/verify_camera.py "$app"
     codesign --verify --deep --strict --verbose=2 "$app"
     codesign -dvv "$app" 2>&1 |grep -F 'Authority=Developer ID Application:'
@@ -78,8 +78,8 @@ PY
     mkdir -p "$stage/art"
     swift -module-cache-path "$stage/swift-modules" script/Icon.swift "$stage/art" --installer
     swift -module-cache-path "$stage/swift-modules" script/InstallerArt.swift "$stage/art" "$app"
-    "${DMGBUILD:-dmgbuild}" -s script/dmg_settings.py -D "app=$app" -D "art=$stage/art" 'Speechless' "$dmg"
-    sign --identifier dev.ajt.speechless.diskimage "$dmg"
+    "${DMGBUILD:-dmgbuild}" -s script/dmg_settings.py -D "app=$app" -D "art=$stage/art" 'FaleMenos' "$dmg"
+    sign --identifier com.github.fonsecajr.falemenos.diskimage "$dmg"
     codesign --verify -v "$dmg"
     hdiutil verify "$dmg"
     check_image signed

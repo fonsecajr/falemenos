@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild Speechless FLARE Large directly from the pinned upstream MIT release."""
+"""Rebuild FaleMenos FLARE Large directly from the pinned upstream MIT release."""
 from __future__ import annotations
 
 import argparse
@@ -203,7 +203,7 @@ def main():
         verify(output)
         if output != args.out:
             output.rename(args.out)
-    print(f"Verified Speechless assets at {args.out}")
+    print(f"Verified FaleMenos assets at {args.out}")
 
 
 if __name__ == "__main__":

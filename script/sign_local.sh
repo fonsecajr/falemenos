@@ -46,6 +46,6 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keycha
 fingerprint="$(security find-certificate -c 'FaleMenos Local' -Z "$keychain" | awk '/^SHA-1 hash:/{print $3}')"
 [[ "$fingerprint" =~ ^[A-F0-9]{40}$ ]]
 requirement="identifier \"com.github.fonsecajr.falemenos\" and certificate leaf = H\"$fingerprint\""
-codesign --force --timestamp=none --entitlements Resources/FaleMenos.entitlements \
+codesign --force --timestamp=none --entitlements Resources/Shiu.entitlements \
   --keychain "$keychain" --sign "$fingerprint" -r="designated => $requirement" "$app"
 codesign --verify --strict -R="$requirement" "$app"

@@ -6,6 +6,7 @@
 7 releases the optional punctuation model, 8 warms it after re-enabling.
 9 resets for one supervised take, 10 sets or clears VSR gains. Both use a
 length-prefixed JSON value. Only a training take supplies a prompt.
+11 resets for local PT dictation with a length-prefixed personal list and confidence policy.
 The high length bit indicates a UInt64 PTS in microseconds precedes the JPEG.
 Each line on stdout is a JSON event. All video and inference buffers stay in RAM.
 """
@@ -45,7 +46,7 @@ def emit(event, **fields):
 def report_error(stage):
     # A model's exception message may contain the input or decoded words.
     # Only send a fixed operation name and the exception class to stderr.
-    print(f"FaleMenos {stage}: {type(sys.exception()).__name__}", file=sys.stderr, flush=True)
+    print(f"Shiu {stage}: {type(sys.exception()).__name__}", file=sys.stderr, flush=True)
 
 
 def launch(fn):
@@ -95,6 +96,8 @@ def pack_settings(manifest=None):
 
 
 class Engine:
+    dictation = None
+
     def __init__(self):
         manifest = json.loads((MODEL_DIR / "manifest.json").read_text())
         self.reference = reader_reference(manifest)
@@ -194,7 +197,7 @@ class Engine:
                 report_error("preview")
 
     def preview(self, key, frames):
-        if self.training_prompt:
+        if self.training_prompt or (self.dictation and self.dictation.favorites):
             return
         try:
             self.previews.get_nowait()
@@ -208,6 +211,9 @@ class Engine:
             self.pending.add(key)
             draft, self.text = self.text, ""
             emit("pending", id=key, text=draft, model=self.model_name)
+            # A provisional caption is never evidence for an accepted match.
+            if self.dictation and self.dictation.guarded:
+                draft = ""
             if weak or len(frames) < 5 or frames[-1][0] - frames[0][0] < .28:
                 self.complete(key, "")
                 return
@@ -233,8 +239,19 @@ class Engine:
     def final_text(self, enc, cancelled, beam, comparisons=None):
         if not self.is_vsr or enc is None or cancelled():
             return self.decode(enc, cancelled, beam), None
+        hints = self.dictation
+        if hints and hints.favorites:
+            return hints.match(self.model.ctc.ctc_lo(enc[0])), None
         alternatives = []
-        text = self.model.decode(enc, cancelled, beam, alternatives=alternatives)
+        scores = []
+        options = {"quality": scores} if hints and hints.strict else {}
+        text = self.model.decode(enc, cancelled, beam, alternatives=alternatives, **options)
+        if hints:
+            if hints.strict and (not scores or not math.isfinite(scores[0]) or scores[0] < -2.6):
+                return "", None
+            refined = hints.refine(text, alternatives)
+            if refined != text or hints.contains_term(text):
+                return refined, None
         if comparisons is not None and text:
             comparisons.extend(dict.fromkeys(candidate for candidate, _ in alternatives
                                              if candidate and candidate != text))
@@ -251,14 +268,23 @@ class Engine:
             if key in self.pending:
                 self.pending.remove(key)
                 extra = {"suggestion": suggestion} if suggestion else {}
+                if self.dictation and self.dictation.guarded and not text:
+                    extra["rejected"] = True
                 if self.assessment and comparisons is not None:
                     extra["alternatives"] = comparisons
                 if self.training_prompt and update is not None:
                     extra["update"] = update
                 emit("final", id=key, text=text, model=self.model_name, **extra)
 
-    def reset(self, assessment=False, prompt=None):
+    def reset(self, assessment=False, prompt=None, config=None):
+        hints = None
+        if config is not None:
+            from dictation_pt import Dictation
+            if not self.is_vsr or assessment or prompt:
+                raise ValueError("Invalid dictation owner")
+            hints = Dictation(config, self.model.symbols)
         with output:
+            self.dictation = hints
             self.assessment = assessment and self.is_vsr
             self.training_prompt = prompt if self.is_vsr and not assessment else None
             self.live_id = None
@@ -565,11 +591,12 @@ def main():
         elif size in (4,5):
             cap.finish(quick_final=size == 4)
             emit("boundary")
-        elif timestamp is None and size in (1, 3, 9):
+        elif timestamp is None and size in (1, 3, 9, 11):
             prompt = read_personal_value(src) if size == 9 else None
             if size == 9 and (not isinstance(prompt, str) or not 1 <= len(prompt) <= 160):
                 raise ValueError("Invalid practice prompt")
-            engine.reset(assessment=size == 3, prompt=prompt)
+            engine.reset(assessment=size == 3, prompt=prompt,
+                         config=read_personal_value(src) if size == 11 else None)
             cap.clear()
             origin=None
             emit("reset")
@@ -625,5 +652,5 @@ if __name__=="__main__":
         os._exit(0)
     except Exception:
         report_error("reader")
-        emit("error", text="O leitor local parou. Verifique os modelos e reinicie o FaleMenos.")
+        emit("error", text="O leitor local parou. Verifique os modelos e reinicie o Shiu.")
         os._exit(1)

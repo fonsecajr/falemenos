@@ -10,4 +10,4 @@ fi
 "$runtime/bin/python3" -I -m pip install --only-binary=:all: --require-virtualenv -r script/requirements.txt
 "$runtime/bin/python3" -I -m pip check
 "$runtime/bin/python3" -I -c "import cv2, mediapipe, numpy, onnxruntime, sentencepiece, torch, safetensors, einops"
-echo "Ambiente FaleMenos pronto. Prepare o leitor conforme o README.md."
+echo "Ambiente Shiu pronto. Prepare o leitor conforme o README.md."

@@ -8,16 +8,16 @@ stage="${SPEECHLESS_STAGE:?Supply a fresh, absolute staging directory outside th
   echo "Use a staging directory outside Applications and this source tree." >&2
   exit 2
 }
-app="$stage/FaleMenos.app"
+app="$stage/Shiu.app"
 version="${SPEECHLESS_RELEASE_VERSION:-}"
 if [[ -e "$app/Contents/Info.plist" ]]; then
-  version="$(plutil -extract FaleMenosDisplayVersion raw "$app/Contents/Info.plist")"
+  version="$(plutil -extract ShiuDisplayVersion raw "$app/Contents/Info.plist")"
 fi
 if [[ "${1:-}" != assemble && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-research-preview)?$ ]]; then
   echo "Select a build stage or set SPEECHLESS_RELEASE_VERSION to the version of the signed DMG." >&2
   exit 2
 fi
-dmg="$stage/FaleMenos-$version-arm64.dmg"
+dmg="$stage/Shiu-$version-arm64.dmg"
 profile="${SPEECHLESS_NOTARY_PROFILE:-FaleMenos}"
 mkdir -p "$stage"
 sign() {
@@ -25,16 +25,16 @@ sign() {
 }
 check_image() (
   set -e
-  mountpoint="$(mktemp -d /private/tmp/FaleMenos-check.XXXXXXXX)"
+  mountpoint="$(mktemp -d /private/tmp/Shiu-check.XXXXXXXX)"
   hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
   trap 'hdiutil detach "$mountpoint" && rmdir "$mountpoint"' EXIT
   [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
-  [[ "$(plutil -extract FaleMenosDisplayVersion raw "$mountpoint/FaleMenos.app/Contents/Info.plist")" == "$version" ]]
-  [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/FaleMenos.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
-  codesign --verify --deep --strict "$mountpoint/FaleMenos.app"
-  python3 -B script/verify_camera.py "$mountpoint/FaleMenos.app"
+  [[ "$(plutil -extract ShiuDisplayVersion raw "$mountpoint/Shiu.app/Contents/Info.plist")" == "$version" ]]
+  [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/Shiu.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
+  codesign --verify --deep --strict "$mountpoint/Shiu.app"
+  python3 -B script/verify_camera.py "$mountpoint/Shiu.app"
   if [[ "$1" == notarized ]]; then
-    spctl --assess --type execute --verbose=2 "$mountpoint/FaleMenos.app"
+    spctl --assess --type execute --verbose=2 "$mountpoint/Shiu.app"
   fi
 )
 case "${1:-}" in
@@ -64,7 +64,7 @@ PY
       done
     } > "$resources/Acknowledgements.txt"
     plutil -lint "$app/Contents/Info.plist"
-    sign --entitlements Resources/FaleMenos.entitlements "$app"
+    sign --entitlements Resources/Shiu.entitlements "$app"
     python3 -B script/verify_camera.py "$app"
     codesign --verify --deep --strict --verbose=2 "$app"
     codesign -dvv "$app" 2>&1 |grep -F 'Authority=Developer ID Application:'
@@ -78,7 +78,7 @@ PY
     mkdir -p "$stage/art"
     swift -module-cache-path "$stage/swift-modules" script/Icon.swift "$stage/art" --installer
     swift -module-cache-path "$stage/swift-modules" script/InstallerArt.swift "$stage/art" "$app"
-    "${DMGBUILD:-dmgbuild}" -s script/dmg_settings.py -D "app=$app" -D "art=$stage/art" 'FaleMenos' "$dmg"
+    "${DMGBUILD:-dmgbuild}" -s script/dmg_settings.py -D "app=$app" -D "art=$stage/art" 'Shiu' "$dmg"
     sign --identifier com.github.fonsecajr.falemenos.diskimage "$dmg"
     codesign --verify -v "$dmg"
     hdiutil verify "$dmg"

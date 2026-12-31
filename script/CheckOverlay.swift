@@ -1,7 +1,7 @@
 import AppKit
 
 // Native smoke test with no event tap, camera, reader, or clipboard.
-// swiftc -O Sources/FaleMenos/Views/{Notch,Pearl,GlassRenderer}.swift Sources/FaleMenos/Models/CaptureCue.swift script/CheckOverlay.swift -o .build/check-overlay && .build/check-overlay
+// swiftc -O Sources/Shiu/Views/{Notch,Pearl,GlassRenderer}.swift Sources/Shiu/Models/CaptureCue.swift script/CheckOverlay.swift -o .build/check-overlay && .build/check-overlay
 @main struct CheckOverlay {
     static func main() {
         let app = NSApplication.shared

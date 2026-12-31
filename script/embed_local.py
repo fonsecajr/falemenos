@@ -1,4 +1,4 @@
-"""Combine a relocatable CPython 3.12 and FaleMenos's local venv for personal use."""
+"""Combine a relocatable CPython 3.12 and Shiu's local venv for personal use."""
 from pathlib import Path
 import subprocess
 import sys

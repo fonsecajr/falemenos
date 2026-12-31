@@ -1,4 +1,4 @@
-# Como o FaleMenos lê lábios em português
+# Como o Shiu lê lábios em português
 
 ## Leitor disponível para uso local
 
@@ -314,7 +314,7 @@ porque são inaudíveis nos lábios, mas negação, ordem e repetição de palav
 
 1. **Dados.** MultiVSR é o único volume grande, mas são vídeos de YouTube cujos direitos você precisa avaliar
    antes de distribuir um modelo treinado com eles, e sem a separação Brasil/Portugal.
-2. **Identidade do app.** O FaleMenos usa `com.github.fonsecajr.falemenos` e a pasta
+2. **Identidade do app.** O Shiu usa `com.github.fonsecajr.falemenos` e a pasta
    `~/Library/Application Support/FaleMenos`. O macOS pode pedir permissões novamente.
 3. **Servidor de prática.** O envio de clipes está desligado em `Resources/Practice.plist`. Para coletar no seu
    próprio servidor, adicione um endpoint `https` terminado em `/v1/practice`.
@@ -364,4 +364,4 @@ aceita `--lang_id pt` e usa Decord. Há chamadas explícitas a CUDA também em
 Para avaliar o leitor, isole suas dependências do app, valide primeiro em CPU com precisão completa
 e compare com MPS. Meça os dois leitores nos mesmos vídeos, com as mesmas referências e sem o
 perfil pessoal. Registre WER, latência depois de soltar a tecla e memória máxima. Até essa comparação
-e a confirmação dos termos de uso dos pesos, o FaleMenos mantém o VSR-PT.
+e a confirmação dos termos de uso dos pesos, o Shiu mantém o VSR-PT.

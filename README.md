@@ -1,8 +1,10 @@
-# FaleMenos
+# Shiu
 
-**Ditado silencioso em português para Mac.** O FaleMenos lê seus lábios pela câmera e mostra o texto enquanto você fala. O microfone permanece desligado.
+**Ditado silencioso em português para Mac.** O Shiu lê seus lábios pela câmera e mostra o texto enquanto você fala. O microfone permanece desligado.
 
-Apple silicon · macOS 14 ou posterior · interface em português do Brasil
+Versão 0.14.0 experimental · Apple silicon · macOS 14 ou posterior · interface em português do Brasil
+
+[Compilar no Mac](#compilar-localmente) · [Frases favoritas e vocabulário](#personalizar-o-ditado-em-português) · [Digitação direta](#ao-terminar-o-ditado) · [Medir precisão](#calibração-e-precisão)
 
 Este é um fork independente de [Speechless](https://github.com/andytyler/speechless), de Andy Tyler, sob a [licença MIT](LICENSE). O projeto original está em inglês. Este repositório mantém a adaptação para português, a calibração e a avaliação local.
 
@@ -17,20 +19,38 @@ Este é um fork independente de [Speechless](https://github.com/andytyler/speech
 
 ## Experimente
 
-1. Compile o app (veja [Compilar localmente](#compilar-localmente)) e abra-o. Em **Ajustes do Sistema → Privacidade e Segurança → Controle do Dispositivo e Acesso a Dados**, ative o FaleMenos. Antes do macOS 27, o painel se chama **Acessibilidade**. Permita o acesso à câmera quando o macOS pedir.
+1. Compile o app (veja [Compilar localmente](#compilar-localmente)) e abra-o. Em **Ajustes do Sistema → Privacidade e Segurança → Controle do Dispositivo e Acesso a Dados**, ative o Shiu. Antes do macOS 27, o painel se chama **Acessibilidade**. Permita o acesso à câmera quando o macOS pedir.
 2. Confira o idioma do leitor no menu. Clique num campo de texto e segure a tecla <kbd>Option ⌥</kbd> direita. Quando a gota prateada ficar vermelha, fale bem baixinho. Mantenha o rosto no enquadramento e mova os lábios naturalmente.
-3. Solte para colar no cursor. Pressione **Esc** para cancelar.
+3. Solte para inserir o texto no campo selecionado. Pressione **Esc** para cancelar.
 
 É a tecla Option física do lado direito do teclado, independentemente do idioma do macOS.
 
-**Pontuação automática** vem ligada. Desligue-a no menu do FaleMenos, junto com efeitos sonoros e resposta tátil.
+**Pontuação automática** vem ligada. Desligue-a no menu do Shiu, junto com efeitos sonoros e resposta tátil. Em **Somente favoritas**, vale a pontuação cadastrada.
 
-**Se a permissão travar**, mantenha a lista de apps aberta nos Ajustes. Não é preciso desinstalar o FaleMenos.
+**Se a permissão travar**, mantenha a lista de apps aberta nos Ajustes. Não é preciso desinstalar o Shiu.
 
-1. Selecione o FaleMenos na lista e clique em **−**. Se ele já estiver fora da lista, pule esta etapa.
-2. Na tela de configuração do FaleMenos, clique em **Mostrar FaleMenos.app no Finder**.
+1. Selecione o Shiu na lista e clique em **−**. Se ele já estiver fora da lista, pule esta etapa.
+2. Na tela de configuração do Shiu, clique em **Mostrar Shiu.app no Finder**.
 3. Arraste o app selecionado no Finder para a lista nos Ajustes.
-4. Ative o FaleMenos e clique em **Avançar** na tela de configuração.
+4. Ative o Shiu e clique em **Avançar** na tela de configuração.
+
+## Personalizar o ditado em português
+
+No menu do Shiu, abra **Frases favoritas…**. Escreva uma frase curta por linha, por exemplo “Estou a caminho.” e “Pode mudar a reunião para sexta?”. Marque **Usar somente favoritas e recusar frases incertas** e clique em **Salvar**. Diga uma frase por vez e faça uma pausa. O Shiu conserva as maiúsculas e a pontuação da frase cadastrada. Em **Somente favoritas**, o leitor sempre verifica a confiança e ignora o vocabulário pessoal.
+
+Para voltar ao ditado livre, desmarque **Somente favoritas**. Em **Vocabulário pessoal…**, insira nomes e termos como “Shiu”, “OpenAI” e “São Paulo”, um por linha. Um termo pode favorecer uma alternativa próxima que o leitor já considerou. O Shiu também restaura as maiúsculas cadastradas. Essa lista não treina os pesos do modelo.
+
+Cada lista aceita até 50 linhas com 120 caracteres cada. Use letras em português e escreva os números por extenso. As favoritas também aceitam pontuação. As listas ficam nas preferências deste Mac. Para apagar uma delas, clique em **Limpar** e depois em **Salvar**. Apagar as favoritas desliga o modo restrito.
+
+**Recusar leituras incertas** é opcional no ditado livre. Quando uma parte da mensagem é recusada, o Shiu descarta todo o ditado daquela captura. Tente novamente com uma frase mais curta. Os limites são experimentais e ainda podem ocorrer trocas ou recusas indevidas. Veja [como funciona a comparação e como testá-la](docs/comilla.md). As listas e o filtro de confiança não entram na prática, na medição de precisão, no treino ou na leitura de arquivos de vídeo.
+
+### Ao terminar o ditado
+
+- **Digitar direto, sem copiar** usa a permissão de acessibilidade para inserir o texto no campo original. A seleção atual pode ser substituída. Se o foco ou a seleção mudar, o Shiu cancela a inserção. Campos protegidos e editores incompatíveis podem impedir a escrita. A área de transferência fica intacta.
+- **Copiar e colar** usa a área de transferência e tenta colar com ⌘V. Escolha essa opção para editores sem suporte à digitação direta.
+- **Apenas copiar** deixa o texto na área de transferência para colagem manual.
+
+A digitação direta é o padrão do VSR-PT. Quem já havia desativado a colagem automática começa em **Apenas copiar**. Revise o resultado antes de enviá-lo.
 
 ## Calibração e precisão
 
@@ -61,7 +81,7 @@ Toque duas vezes na **Option ⌥ direita**. A gota prateada se solta da notch e 
 
 ## O que fica no seu Mac
 
-O FaleMenos lê seus lábios e pontua o texto no seu Mac. Ele não guarda histórico de ditado. Sua área de transferência e o app onde você cola podem reter o texto.
+O Shiu lê seus lábios e pontua o texto no seu Mac. Ele não guarda histórico de ditado. O aplicativo de destino pode reter o texto. Os dois modos com cópia também deixam o texto na área de transferência.
 
 **Teste livre** deixa você tentar uma frase sem salvar nem colar nada.
 
@@ -75,21 +95,23 @@ Use as ferramentas de linha de comando do Xcode com Swift 5.10 ou posterior e Py
 
 ### Português experimental (VSR-PT)
 
-Feche o Speechless ou o Speechless PT antes de usar o atalho. O FaleMenos tem seu próprio identificador
-`com.github.fonsecajr.falemenos`. Conceda as permissões a essa cópia quando o macOS solicitar.
+O Shiu é o novo nome do FaleMenos. Feche as versões anteriores antes de usar o atalho.
+O identificador `com.github.fonsecajr.falemenos`, a pasta de dados e a identidade de assinatura
+foram mantidos para reutilizar as preferências, a calibração e o perfil pessoal existentes.
+Se o macOS pedir acesso novamente, selecione a nova cópia de `Shiu.app` nos Ajustes.
 
 ```sh
 ./script/setup_runtime.sh
 PY="$HOME/Library/Application Support/FaleMenos/Runtime/bin/python3"
 "$PY" -B script/convert_vsr_pt.py
 ./script/build_and_run.sh --standalone dist/pt
-open dist/pt/FaleMenos.app
+open dist/pt/Shiu.app
 ```
 
 A conversão baixa o checkpoint de 965 MB, o vocabulário, a licença, o rastreador e a pontuação. Verifica
 o SHA-256 antes de carregar os pesos e confere o pacote contra `script/vsr-pt.sha256`. Para reaproveitar
 o checkpoint, passe `--source /caminho/pt_mted_vox_avs_wer_47.9.pth`. A saída é `.build/vsr-pt`.
-O pacote local em `dist/pt/FaleMenos.app` inclui o leitor, o Python 3.12 e as bibliotecas. O ambiente
+O pacote local em `dist/pt/Shiu.app` inclui o leitor, o Python 3.12 e as bibliotecas. O ambiente
 virtual serve para a compilação. Se o Python de origem depender de uma instalação externa, o script
 baixa e verifica o CPython portátil. Depois de pronto, o app funciona offline. A calibração e o perfil
 continuam separados para que as atualizações os preservem.
@@ -110,6 +132,7 @@ e assinatura ad hoc. Ele se recusa a sobrescrever uma instalação independente.
 
 ```sh
 PY="$HOME/Library/Application Support/FaleMenos/Runtime/bin/python3"
+"$PY" -B script/check_phrases_pt.py
 TEST_VSR_PT_DIR="$PWD/.build/vsr-pt" "$PY" -B -m unittest discover -s Tests/Engine
 TEST_PUNCTUATION_DIR="$PWD/.build/vsr-pt" TEST_TRAINING=1 "$PY" -B -m unittest discover -s Tests/Script
 SPEECHLESS_TEST_FLARE_DIR="$PWD/.build/vsr-pt" swift test
@@ -118,11 +141,12 @@ SPEECHLESS_TEST_FLARE_DIR="$PWD/.build/vsr-pt" swift test
 Os testes Swift exigem XCTest (Xcode completo). O teste de treino usa pesos aleatórios e vídeo sintético.
 Para incluir o teste de pontuação inglesa em `Tests/Engine`, forneça `TEST_PUNCTUATION_DIR` com o pacote inglês.
 
-Para verificar a calibração e os cálculos sem câmera e sem XCTest, execute
+Para verificar as listas pessoais, a comunicação com o leitor, a recusa de inserção sem destino, a calibração e os cálculos sem câmera e sem XCTest, execute
 
 ```sh
-swiftc -parse-as-library -module-name FaleMenosCheck -o .build/check-personalization \
-  $(find Sources -name '*.swift' ! -name 'FaleMenosApp.swift') script/CheckPersonalization.swift
+mkdir -p .build
+swiftc -parse-as-library -module-name ShiuCheck -o .build/check-personalization \
+  $(find Sources -name '*.swift' ! -name 'ShiuApp.swift') script/CheckPersonalization.swift
 .build/check-personalization
 ```
 
@@ -150,7 +174,7 @@ O idioma vem do `manifest.json` do pacote. O app o lê para escolher as frases d
 Instale zstd e dmgbuild 2.0.0. Escolha a sua própria identidade Developer ID Application com `SPEECHLESS_SIGN_IDENTITY` e o seu perfil de Chaves com `SPEECHLESS_NOTARY_PROFILE`. Use uma pasta nova fora do checkout.
 
 ```sh
-export SPEECHLESS_STAGE="$(mktemp -d /private/tmp/falemenos.XXXXXXXX)/Build.noindex"
+export SPEECHLESS_STAGE="$(mktemp -d /private/tmp/shiu.XXXXXXXX)/Build.noindex"
 export SPEECHLESS_RUNTIME="$SPEECHLESS_STAGE/Runtime"
 python3.12 script/prepare_runtime.py "$SPEECHLESS_RUNTIME"
 ./script/distribute.sh assemble
@@ -163,6 +187,6 @@ O último passo espera a Apple, grava o tíquete e verifica a imagem de disco e 
 
 ## Licença
 
-O código do FaleMenos mantém a [licença MIT do Speechless](LICENSE). [Créditos e termos de terceiros](THIRD_PARTY.md) cobrem as dependências e os modelos embutidos. A licença do código não substitui os termos dos modelos e dados de terceiros.
+O código do Shiu mantém a [licença MIT do Speechless](LICENSE). [Créditos e termos de terceiros](THIRD_PARTY.md) cobrem as dependências e os modelos embutidos. A licença do código não substitui os termos dos modelos e dados de terceiros.
 
 [Website original](https://speechless.ajt.dev/) · [Lançamentos originais](https://github.com/andytyler/speechless/releases) · [Fale com o autor original](https://x.com/Andy_AJT)

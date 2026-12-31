@@ -1,11 +1,12 @@
 // Local Swift smoke test. No camera, microphone, clipboard, or live user preferences.
-import Foundation
+import AppKit
 
 @main struct CheckPersonalization {
     @MainActor static func main() {
         let suite = UUID().uuidString
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }
+        checkDictation(prefs)
         let reader = Reader()
         var received = ""
         reader.receive = { received = $0.text ?? "" }
@@ -131,5 +132,50 @@ import Foundation
         result.consume(.init(event: "reset"))
         precondition(result.assessmentOptions == nil)
         print("Calibração, treino, perfil, correção e avaliação verificados.")
+    }
+
+    @MainActor static func checkDictation(_ prefs: UserDefaults) {
+        let saved = try! DictationList.favorites.parse(" Bom dia!  \nNão vou hoje.\n")
+        precondition(saved == ["Bom dia!", "Não vou hoje."])
+        for invalid in ["Sim.\nSIM!", "123", "!!!", String(repeating: "a", count: 121)] {
+            precondition((try? DictationList.favorites.parse(invalid)) == nil)
+        }
+        DictationList.favorites.save(saved, in: prefs)
+        DictationList.vocabulary.save(["São Paulo", "OpenAI", "Ana", "São"], in: prefs)
+        prefs.set(true, forKey: DictationHints.onlyKey)
+        let closed = DictationHints(prefs)
+        precondition(closed.favorites == saved && closed.vocabulary.isEmpty)
+        let pipe = Pipe()
+        let connection = Reader(input: pipe.fileHandleForWriting)
+        connection.beginDictation(closed)
+        connection.command(1)
+        connection.stop()
+        let wire = pipe.fileHandleForReading.readDataToEndOfFile()
+        precondition(wire.prefix(4) == Data([0, 0, 0, 11]))
+        precondition(wire.suffix(4) == Data([0, 0, 0, 1]))
+        let size = wire.dropFirst(4).prefix(4).reduce(0) { $0 * 256 + Int($1) }
+        precondition(size == wire.count - 12)
+        let snapshot = try! JSONDecoder().decode(DictationHints.self, from: wire.subdata(in: 8..<(8 + size)))
+        precondition(snapshot == closed)
+        DictationList.favorites.save([], in: prefs)
+        precondition(!prefs.bool(forKey: DictationHints.onlyKey))
+        let open = DictationHints(prefs)
+        precondition(open.favorites.isEmpty && !open.strict)
+        precondition(open.restore("A semana da ana em são paulo, na openai.") == "A semana da Ana em São Paulo, na OpenAI.")
+        precondition(open.restore("ana2, ana_xyz e ana") == "ana2, ana_xyz e Ana")
+        prefs.set(false, forKey: "pasteOnRelease")
+        precondition(TextDelivery.current(prefs) == .copy)
+        prefs.set(TextDelivery.direct.rawValue, forKey: TextDelivery.key)
+        precondition(TextDelivery.current(prefs) == .direct)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let handoff = AutoPaste(board: board)
+        let before = board.changeCount
+        var status = ""
+        handoff.insertDirectly("Oi") { status = $0 }
+        precondition(board.changeCount == before && status.contains("nada digitado"))
+        let rejected = try! JSONDecoder().decode(ReaderEvent.self, from: Data(#"{"event":"final","id":1,"text":"","rejected":true}"#.utf8))
+        precondition(rejected.rejected == true)
+        print("Listas, isolamento do protocolo e recusa sem cópia verificados.")
     }
 }

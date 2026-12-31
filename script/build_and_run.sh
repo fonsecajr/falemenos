@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name=FaleMenos
+name=Shiu
 bundle="$PWD/dist/$name.app"
 mode="${1:-run}"
-exe=FaleMenosHUD
+exe=ShiuHUD
 default_assets="$PWD/.build/flare-large-mit"
 if [[ -f "$PWD/.build/vsr-pt/manifest.json" ]]; then
   default_assets="$PWD/.build/vsr-pt"
@@ -23,7 +23,7 @@ if [[ "$language" == pt ]]; then
     echo "VSR-PT é experimental e de uso não comercial. Escolha um pacote FLARE para distribuição." >&2
     exit 1
   fi
-  bundle="$PWD/dist/pt/FaleMenos.app"
+  bundle="$PWD/dist/pt/Shiu.app"
   assets_list=script/vsr-pt.sha256
   verify() { python3 -B script/convert_vsr_pt.py --verify --out "$1"; }
 elif [[ "$language" == en ]]; then
@@ -54,7 +54,7 @@ else
 fi
 swift build -c release -Xswiftc -file-prefix-map -Xswiftc "$PWD=." -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
 binary="$(swift build -c release --show-bin-path)/$name"
-mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/Engine" .build/FaleMenos.iconset
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/Engine" .build/Shiu.iconset
 cp "$binary" "$bundle/Contents/MacOS/$exe"
 if [[ "$mode" == --release-layout ]]; then
   /usr/bin/strip -S "$bundle/Contents/MacOS/$exe"
@@ -66,25 +66,25 @@ for asset in $(awk '{print $2}' "$assets_list"); do
 done
 verify "$bundle/Contents/Resources/FLARE"
 find "$bundle/Contents/Resources/Engine" -type f \( -name '*.pyc' -o -name .DS_Store \) -delete
-if [[ ! -f .build/FaleMenos.icns || script/Icon.swift -nt .build/FaleMenos.icns ]]; then
-  swift script/Icon.swift .build/FaleMenos.iconset
-  iconutil -c icns .build/FaleMenos.iconset -o .build/FaleMenos.icns
+if [[ ! -f .build/Shiu.icns || script/Icon.swift -nt .build/Shiu.icns ]]; then
+  swift script/Icon.swift .build/Shiu.iconset
+  iconutil -c icns .build/Shiu.iconset -o .build/Shiu.icns
 fi
-cp .build/FaleMenos.icns "$bundle/Contents/Resources/"
+cp .build/Shiu.icns "$bundle/Contents/Resources/"
 cp Resources/Practice.plist "$bundle/Contents/Resources/"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>FaleMenosHUD</string>
+<key>CFBundleExecutable</key><string>ShiuHUD</string>
 <key>LSUIElement</key><true/>
-<key>CFBundleName</key><string>FaleMenos</string>
-<key>CFBundleDisplayName</key><string>FaleMenos</string>
+<key>CFBundleName</key><string>Shiu</string>
+<key>CFBundleDisplayName</key><string>Shiu</string>
 <key>CFBundleIdentifier</key><string>com.github.fonsecajr.falemenos</string>
-<key>CFBundleIconFile</key><string>FaleMenos</string>
+<key>CFBundleIconFile</key><string>Shiu</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.13.2</string>
-<key>FaleMenosDisplayVersion</key><string>0.13.2-research-preview</string>
+<key>ShiuDisplayVersion</key><string>0.13.2-research-preview</string>
 <key>CFBundleVersion</key><string>24</string>
 <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -93,34 +93,34 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUseContinuityCameraDeviceType</key><true/>
-<key>NSCameraUsageDescription</key><string>O FaleMenos lê seus lábios neste Mac. O teste livre e o ditado não são salvos.</string>
+<key>NSCameraUsageDescription</key><string>O Shiu lê seus lábios neste Mac. O teste livre e o ditado não são salvos.</string>
 </dict></plist>
 PLIST
 if [[ "$language" == pt ]]; then
-  plutil -replace CFBundleShortVersionString -string "0.13.4" "$bundle/Contents/Info.plist"
-  plutil -replace CFBundleVersion -string "26" "$bundle/Contents/Info.plist"
-  plutil -replace FaleMenosDisplayVersion -string "0.13.4 · experimental" "$bundle/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "0.14.0" "$bundle/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "28" "$bundle/Contents/Info.plist"
+  plutil -replace ShiuDisplayVersion -string "0.14.0 · experimental" "$bundle/Contents/Info.plist"
   cat LICENSE THIRD_PARTY.md "$flare_assets/LICENSE" "$flare_assets/LICENSE.Punctuation" > "$bundle/Contents/Resources/Acknowledgements.txt"
 fi
 if [[ "$mode" == --release-layout ]]; then
-  plutil -insert FaleMenosEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
+  plutil -insert ShiuEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
   exit 0
 fi
 if [[ "$mode" == --standalone ]]; then
   runtime="${SPEECHLESS_RUNTIME:-$HOME/Library/Application Support/FaleMenos/Runtime}"
   "$runtime/bin/python3" -B script/embed_local.py "$bundle/Contents/Resources/Runtime"
-  plutil -insert FaleMenosEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
+  plutil -insert ShiuEmbeddedRuntime -bool true "$bundle/Contents/Info.plist"
   ./script/sign_local.sh "$bundle"
 else
   xattr -cr "$bundle"
-  codesign --force --timestamp=none --entitlements Resources/FaleMenos.entitlements --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
+  codesign --force --timestamp=none --entitlements Resources/Shiu.entitlements --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
 fi
 python3 -B script/verify_camera.py "$bundle"
 case "$mode" in
   --package|--standalone) codesign --verify --strict "$bundle" ;;
   run) /usr/bin/open -n "$bundle" ;;
   --debug) lldb -- "$bundle/Contents/MacOS/$exe" ;;
-  --logs) /usr/bin/open -n "$bundle"; /usr/bin/log stream --info --predicate 'process == "FaleMenosHUD"' ;;
+  --logs) /usr/bin/open -n "$bundle"; /usr/bin/log stream --info --predicate 'process == "ShiuHUD"' ;;
   --telemetry) /usr/bin/open -n "$bundle"; /usr/bin/log stream --info --predicate 'subsystem == "com.github.fonsecajr.falemenos"' ;;
   --verify) /usr/bin/open -n "$bundle"; sleep 2; pgrep -x "$exe" ;;
   --replay) /usr/bin/open -n "$bundle" --args --replay "$2" --check "$3" ;;

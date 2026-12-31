@@ -226,7 +226,7 @@ class Reader(nn.Module):
         x = torch.from_numpy(mouth_input(lips, side)).float()
         return self.encoder(((x / 255 - 0.421) / 0.165).to(self.device))
 
-    def decode(self, enc, cancelled, beam, alternatives=None):
+    def decode(self, enc, cancelled, beam, alternatives=None, quality=None):
         def render(ids):
             return "".join(self.symbols[i] for i in ids).replace("▁", " ").strip()
 
@@ -278,6 +278,9 @@ class Reader(nn.Module):
         if alternatives is not None:
             alternatives.extend((render(ids), best - score) for score, ids in finished
                                 if score >= best - 1.2 and ids != transcript)
+        if quality is not None:
+            # Mean joint log score per emitted token (including end-of-sentence).
+            quality.append(best / (len(transcript) + 1))
         return render(transcript)
 
 

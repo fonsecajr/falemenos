@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Speechless",
+    name: "Shiu",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "Speechless"),
-        .testTarget(name: "SpeechlessTests", dependencies: ["Speechless"])
+        .executableTarget(name: "Shiu"),
+        .testTarget(name: "ShiuTests", dependencies: ["Shiu"])
     ]
 )

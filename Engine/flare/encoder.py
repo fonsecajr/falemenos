@@ -46,8 +46,13 @@ class FlareEncoder(nn.Module):
         self.post_extract_proj = nn.Linear(EMBED_DIM * 3, EMBED_DIM)
         self.encoder = ConvEncoder(cfg)
 
-    def forward(self, lip: torch.Tensor | None, face: torch.Tensor | None) -> torch.Tensor:
-        """lip, face: B×1×T×88×88 normalised frames, either may be None. Returns B×T×768."""
+    def forward(self, lip: torch.Tensor | None, face: torch.Tensor | None,
+                padding_mask: torch.Tensor | None = None) -> torch.Tensor:
+        """lip, face: B×1×T×88×88 normalised frames, either may be None. Returns B×T×768.
+
+        padding_mask marks padded tail frames of a training batch. Live reading
+        never pads and passes none.
+        """
         ref = lip if lip is not None else face
         assert ref is not None, "need lip or face frames"
         b, _, t = ref.shape[:3]
@@ -57,7 +62,8 @@ class FlareEncoder(nn.Module):
         # The audio stream is absent at inference; it is zeros, as in the original model.
         x = torch.cat([zeros, f_face, f_lip], dim=1).transpose(1, 2)
         x = self.post_extract_proj(self.layer_norm(x))
-        padding = torch.zeros(b, t, dtype=torch.bool, device=x.device)
+        padding = padding_mask if padding_mask is not None else torch.zeros(
+            b, t, dtype=torch.bool, device=x.device)
         return self.encoder(x, padding_mask=padding)[0]
 
 

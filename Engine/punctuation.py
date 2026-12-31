@@ -2,10 +2,14 @@
 from queue import SimpleQueue
 import re
 from threading import Thread
+import unicodedata
 
 
-_WORD = re.compile(r"[a-zA-Z0-9]+(?:['’][a-zA-Z0-9]+)*")
+# Unicode letters and digits, so accented words such as "você" and "não" are
+# formatted instead of bypassing the model. Punctuation never becomes a word.
+_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _MARKS = ("", "", ".", ",", "?")  # Avoid inserting full stops inside acronyms.
+ENGLISH = ("english.model", "english.onnx")
 
 
 def safe_result(source, candidate):
@@ -17,8 +21,8 @@ def safe_result(source, candidate):
     for original, token in zip(words, proposed):
         suffix = token[-1:] if token.endswith((".", ",", "?")) else ""
         word = token.removesuffix(suffix)
-        if (not _WORD.fullmatch(original) or not word.isascii()
-                or word.lower() != original.replace("’", "'").lower()):
+        if (not _WORD.fullmatch(original) or not _WORD.fullmatch(word)
+                or word.casefold() != original.replace("’", "'").casefold()):
             return source
         # Preserve names, identifiers, numbers and the original apostrophe style.
         if original.islower() and not any(c.isdigit() for c in original):
@@ -29,9 +33,13 @@ def safe_result(source, candidate):
 
 
 class Punctuator:
-    """1-800-BAD-CODE/punctuation_fullstop_truecase_english, CPU only."""
+    """A 1-800-BAD-CODE punctuation_fullstop_truecase model, CPU only.
 
-    def __init__(self, folder):
+    The English reader ships the English model. A language pack names the pair
+    of files to load instead; all of these models share one output layout.
+    """
+
+    def __init__(self, folder, files=ENGLISH):
         import onnxruntime as ort
         import sentencepiece as sp
 
@@ -39,13 +47,15 @@ class Punctuator:
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        self.tokenizer = sp.SentencePieceProcessor(model_file=str(folder / "english.model"))
-        self.model = ort.InferenceSession(str(folder / "english.onnx"), options,
+        self.tokenizer = sp.SentencePieceProcessor(model_file=str(folder / files[0]))
+        self.model = ort.InferenceSession(str(folder / files[1]), options,
                                           providers=["CPUExecutionProvider"])
 
     def format(self, text):
         import numpy as np
 
+        # macOS dead keys can leave combining accents. Match the reader's spelling.
+        text = unicodedata.normalize("NFC", text)
         if len(text) > 4096 or not all(_WORD.fullmatch(word) for word in text.split(" ")):
             return text
         ids = self.tokenizer.encode(text.replace("’", "'").lower(), add_bos=True, add_eos=True)
@@ -67,9 +77,10 @@ class PunctuationWorker:
     _WARM = object()
     _UNLOAD = object()
 
-    def __init__(self, emit, *, folder, warm=False):
+    def __init__(self, emit, *, folder, files=ENGLISH, warm=False):
         self.emit = emit
         self.folder = folder
+        self.files = tuple(files)
         self.jobs = SimpleQueue()
         self.thread = Thread(target=self._run, name="punctuation", daemon=True)
         self.thread.start()
@@ -99,9 +110,9 @@ class PunctuationWorker:
                 model = None
                 continue
             try:
-                if model is None and all((self.folder / name).is_file()
-                                         for name in ("english.model", "english.onnx")):
-                    model = Punctuator(self.folder)
+                if model is None and self.files and all((self.folder / name).is_file()
+                                                       for name in self.files):
+                    model = Punctuator(self.folder, self.files)
                 if job is self._WARM:
                     if model is not None:
                         model.format("hello")
